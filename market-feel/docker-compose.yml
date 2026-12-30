@@ -1,0 +1,18 @@
+services:
+  market-feel:
+    build: .
+    ports:
+      - "${MARKET_FEEL_PORT:-8012}:8012"
+    environment:
+      MARKET_FEEL_ENABLE_SCHEDULER: "1"
+    volumes:
+      - market_feel_data:/app/backend/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8012/healthz', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  market_feel_data:

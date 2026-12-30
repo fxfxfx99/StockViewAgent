@@ -38,3 +38,37 @@ jobs:
         run: npm ci
       - name: Build
         run: npm run build
+
+  market-feel-backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: market-feel/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -r requirements.txt
+      - name: Tests
+        run: python -m pytest -q
+
+  market-feel-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: market-feel/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: market-feel/frontend/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build

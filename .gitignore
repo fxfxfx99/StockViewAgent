@@ -25,6 +25,13 @@ frontend/node_modules/
 frontend/node_modules.invalid.*/
 frontend/dist/
 
+# Standalone public A-share market-feel tool
+market-feel/backend/data/
+market-feel/backend/.venv/
+market-feel/backend/.pytest_cache/
+market-feel/frontend/node_modules/
+market-feel/frontend/dist/
+
 # User uploads
 kline_learning/
 issuer_uploads/
