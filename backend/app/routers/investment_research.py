@@ -25,6 +25,13 @@ class MonitoringImport(StrictModel):
     title: str = Field(default="监控变化与证据", min_length=1, max_length=200)
 
 
+class FilingImport(StrictModel):
+    report_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    extraction_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+    excerpt_ids: list[str] = Field(default_factory=list, max_length=16)
+    comparison_anchor_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+
+
 def _call(function, *args, **kwargs):
     try:
         return function(*args, **kwargs)
@@ -99,6 +106,11 @@ def create_material(dossier_id: str, body: MaterialCreate, user: User):
 @router.post("/dossiers/{dossier_id}/monitoring-updates", status_code=201)
 def import_monitoring(dossier_id: str, body: MonitoringImport, user: User):
     return _call(service.add_material, user.id, dossier_id, {"kind": "monitoring", **body.model_dump()})
+
+
+@router.post("/dossiers/{dossier_id}/earnings", status_code=201)
+def import_filing(dossier_id: str, body: FilingImport, user: User):
+    return _call(service.add_filing, user.id, dossier_id, **body.model_dump())
 
 
 @router.post("/dossiers/{dossier_id}/materials/upload", status_code=201)

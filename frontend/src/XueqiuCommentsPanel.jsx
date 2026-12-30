@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Button, Card, Empty, Pagination, Progress, Space, Spin, Tag } from "antd";
+import { Alert, Button, Card, Empty, Pagination, Progress, Space, Spin } from "antd";
 import { Link } from "react-router-dom";
 import { useAuth } from "./AuthContext.jsx";
 import { getApiErrorMessage } from "./api.js";
@@ -39,17 +39,17 @@ function PrerequisitesNotice({ snapshot, isAdmin }) {
       showIcon
       message={notice.message}
       description={notice.description}
-      action={notice.showSetup ? <Link to="/setup"><Button size="small">去配置</Button></Link> : null}
+      action={notice.showSetup ? <Link to="/setup">去配置</Link> : null}
     />
   );
 }
 
 function ScheduleNote({ schedule }) {
   if (!schedule) return <span>自动更新状态未知</span>;
-  const time = typeof schedule.time === "string" ? schedule.time : "09:00";
+  if (!schedule.enabled) return <span>自动更新已关闭</span>;
   return (
     <span>
-      自选股昨日评论 · 每天 {time}（北京时间）自动更新 · {schedule.enabled ? "已开启" : "未开启"}
+      昨日评论 · {schedule.time ? `每天 ${schedule.time}（北京时间）更新` : "自动更新已开启"}
       {schedule.enabled && schedule.next_run_at ? ` · 下次 ${commentsTime(schedule.next_run_at)}` : ""}
     </span>
   );
@@ -58,18 +58,19 @@ function ScheduleNote({ schedule }) {
 function JobProgress({ data, isEnqueueing, requestedMode }) {
   const job = data?.job;
   const running = job?.status === "running" || data?.status === "running";
-  const progress = Math.max(0, Number(job?.progress) || 0);
-  const total = Math.max(0, Number(job?.total) || 0);
-  const percent = total ? Math.min(100, Math.round(progress / total * 100)) : 0;
+  const progress = Number(job?.progress);
+  const total = Number(job?.total);
+  const hasProgress = job?.progress != null && Number.isFinite(progress) && progress >= 0 && Number.isFinite(total) && total > 0;
+  const percent = hasProgress ? Math.min(100, Math.round(progress / total * 100)) : 0;
   const task = job || { mode: requestedMode || data?.mode, target_date: data?.target_date };
   return (
     <div className="sva-comments-progress" role="status" aria-live="polite">
       <div className="sva-comments-progress__label">
         <Spin size="small" />
         <span>{isEnqueueing ? "正在提交更新任务" : running ? "正在抓取与筛选" : "任务已排队"} · {commentsRange(task)}</span>
-        {total ? <span>{count(progress)} / {count(total)}</span> : <span>等待进度</span>}
+        {hasProgress ? <span>{count(progress)} / {count(total)}</span> : <span>等待进度</span>}
       </div>
-      {total ? <Progress percent={percent} size="small" status="active" showInfo={false} /> : null}
+      {hasProgress ? <Progress percent={percent} size="small" showInfo={false} /> : null}
     </div>
   );
 }
@@ -104,18 +105,16 @@ export default function XueqiuCommentsPanel({ symbol }) {
       size="small"
       variant="borderless"
       className="ex-section-card sva-panel sva-comments-panel"
-      title="雪球评论精选"
+      title="雪球评论"
+      extra={configured && <Space wrap size={6}>
+        <Button size="small" disabled={busy} onClick={() => update("previous_day")}>更新昨日</Button>
+        <Button size="small" type="primary" ghost disabled={busy} onClick={() => update("latest")}>更新最近 200 条</Button>
+      </Space>}
     >
-      <div className="sva-comments-toolbar">
-        <Space wrap size={6}>
-          <Button size="small" disabled={!configured || busy} onClick={() => update("previous_day")}>更新昨日</Button>
-          <Button size="small" type="primary" ghost disabled={!configured || busy} onClick={() => update("latest")}>更新最近 200 条</Button>
-        </Space>
-      </div>
 
-      <p className="sva-comments-disclaimer" role="note">
-        模型筛选的雪球用户观点；价值分衡量研究参考价值。
-      </p>
+      {items.length > 0 && <p className="sva-comments-disclaimer" role="note">
+        价值分为模型对评论研究价值的评分。
+      </p>}
 
       <div className="sva-comments-status-stack">
         <PrerequisitesNotice snapshot={data} isAdmin={isAdmin} />
@@ -144,7 +143,7 @@ export default function XueqiuCommentsPanel({ symbol }) {
         {busy ? <JobProgress data={data} isEnqueueing={comments.isEnqueueing} requestedMode={comments.requestedMode} /> : null}
       </div>
 
-      <div className="sva-comments-stats" aria-label="评论抓取和筛选状态">
+      {(data?.updated_at || data?.fetched_at || items.length > 0) && <div className="sva-comments-stats" aria-label="评论抓取和筛选状态">
         <span>{items.length && busy ? "缓存范围" : "抓取范围"}：{commentsRange(data)}</span>
         <span>已抓取 {count(data?.raw_count)} 条</span>
         <span>已筛选 {count(data?.analyzed_count)} 条</span>
@@ -152,12 +151,12 @@ export default function XueqiuCommentsPanel({ symbol }) {
         <span>未入选 {count(data?.rejected_count)} 条</span>
         <span>更新于 {commentsTime(data?.updated_at || data?.fetched_at)}（北京时间）</span>
         {data?.stale && data.last_attempt_at ? <span>最近更新尝试 {commentsTime(data.last_attempt_at)}</span> : null}
-      </div>
-      <div className="sva-comments-schedule"><ScheduleNote schedule={data?.schedule} /></div>
+      </div>}
+      {data?.schedule && <div className="sva-comments-schedule"><ScheduleNote schedule={data.schedule} /></div>}
       {sessionText ? <div className="sva-comments-schedule" role="status">{sessionText}</div> : null}
 
       {comments.isPending && !data ? (
-        <div className="sva-comments-loading"><Spin aria-label="正在读取评论精选" /></div>
+        <div className="sva-comments-loading"><Spin aria-label="正在读取评论" /></div>
       ) : visibleItems.length ? (
         <div className="sva-comments-list">
           {visibleItems.map((item, index) => <XueqiuCommentCard key={`${item.id ?? "comment"}:${index}`} item={item} />)}
@@ -177,7 +176,6 @@ export default function XueqiuCommentsPanel({ symbol }) {
           className="sva-news-pager"
         />
       ) : null}
-      {data?.status === "ready" && items.length ? <Tag className="sva-comments-result-note">最多展示 20 条精选</Tag> : null}
     </Card>
   );
 }

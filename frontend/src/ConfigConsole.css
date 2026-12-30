@@ -24,32 +24,8 @@
   font-size: var(--sva-font-base);
   line-height: var(--sva-line-height-compact);
 }
-.sva-config-console .sva-settings-tabs > .ant-tabs-nav {
-  margin-bottom: var(--sva-space-6);
-  padding: var(--sva-space-1);
-  border: 1px solid var(--sva-separator);
-  border-radius: 9px;
-  background: var(--sva-fill);
-}
-.sva-config-console .sva-settings-tabs > .ant-tabs-nav::before { border: 0; }
-.sva-config-console .sva-settings-tabs > .ant-tabs-nav .ant-tabs-nav-list { width: 100%; }
-.sva-config-console .sva-settings-tabs > .ant-tabs-nav .ant-tabs-tab {
-  flex: 1;
-  justify-content: center;
-  min-height: 36px;
-  margin: 0;
-  padding: var(--sva-space-2) var(--sva-space-3);
-  border-radius: 6px;
-  font-size: var(--sva-font-base);
-  line-height: var(--sva-line-height-compact);
-}
-.sva-config-console .sva-settings-tabs > .ant-tabs-nav .ant-tabs-tab-active {
-  background: var(--sva-surface);
-  box-shadow: var(--sva-shadow-sm);
-}
-.sva-config-console .sva-settings-tabs > .ant-tabs-nav .ant-tabs-tab-btn { color: var(--sva-text-secondary); }
-.sva-config-console .sva-settings-tabs > .ant-tabs-nav .ant-tabs-tab-active .ant-tabs-tab-btn { color: var(--sva-text); text-shadow: none; font-weight: 500; }
-.sva-config-console .sva-settings-tabs > .ant-tabs-nav .ant-tabs-ink-bar { display: none; }
+.sva-config-console .sva-settings-tabs > .ant-tabs-nav { margin-bottom: var(--sva-space-5); }
+.sva-config-console .sva-settings-tabs .ant-tabs-tab { font-size: var(--sva-font-base); }
 .sva-config-console .sva-settings-tabs .ant-tabs-content-holder { min-width: 0; }
 .sva-settings-stack, .sva-settings-stack > .ant-space-item { width: 100%; min-width: 0; }
 .sva-setup-layout { min-height: 100vh; background: var(--sva-bg); }
@@ -62,31 +38,15 @@
   border: 1px solid var(--sva-separator);
   border-radius: var(--sva-radius);
   background: var(--sva-surface);
-  box-shadow: var(--sva-shadow-sm);
 }
 
-.sva-config-welcome .ant-typography h3,
-.sva-config-welcome h3.ant-typography {
-  margin: 0 0 var(--sva-space-2);
-  font-size: var(--sva-title-size);
+.sva-config-model h3.ant-typography {
+  margin: 0 0 var(--sva-space-4);
+  font-size: var(--sva-font-lg);
   line-height: var(--sva-line-height-compact);
-  letter-spacing: -0.02em;
 }
 
-.sva-config-welcome p {
-  margin-bottom: 0;
-  font-size: var(--sva-font-base);
-  line-height: var(--sva-line-height);
-}
-
-.sva-settings-fields {
-  padding: var(--sva-settings-padding);
-  border: 1px solid var(--sva-separator-strong);
-  border-radius: 10px;
-  background: var(--sva-surface);
-  overflow: hidden;
-}
-.sva-settings-fields .ant-form-item { margin: 0 0 var(--sva-space-5); padding: 0; }
+.sva-settings-fields .ant-form-item { margin: 0 0 var(--sva-space-4); padding: 0; }
 .sva-settings-fields .ant-form-item:last-child { margin-bottom: 0; }
 .sva-settings-fields .ant-form-item-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sva-space-2); }
 .sva-settings-fields .ant-form-item-label { padding: 0; text-align: left; }
@@ -101,33 +61,20 @@
 .sva-settings-fields .ant-select-selector { align-items: center; }
 .sva-settings-fields .ant-input-affix-wrapper input.ant-input { min-height: 0; }
 .sva-settings-fields textarea.ant-input { font-size: var(--sva-font-base); line-height: var(--sva-line-height); }
-.sva-settings-fields > .ant-typography { margin: 0 0 var(--sva-space-5); font-size: var(--sva-font-sm); line-height: var(--sva-line-height); }
-.sva-settings-fields--inset { margin-top: var(--sva-space-4); padding: 0; border: 0; border-radius: 0; background: transparent; }
-.sva-settings-primary-action { display: flex; justify-content: flex-end; margin-top: var(--sva-space-5); }
+.sva-settings-fields > .ant-typography { margin: 0 0 var(--sva-space-4); font-size: var(--sva-font-sm); line-height: var(--sva-line-height); }
+.sva-settings-fields--inset { margin-top: var(--sva-space-3); }
+.sva-settings-primary-action { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sva-space-2) var(--sva-space-4); margin-top: var(--sva-space-4); }
+.sva-settings-primary-action .ant-typography { font-size: var(--sva-font-sm); }
 .sva-settings-primary-action .ant-btn { padding-inline: var(--sva-space-4); }
-.sva-settings-secondary-action { display: flex; justify-content: flex-end; }
+.sva-settings-secondary-action { display: flex; }
 .sva-settings-helper.ant-typography { margin: var(--sva-space-2) 0 var(--sva-space-4); font-size: var(--sva-font-sm); line-height: var(--sva-line-height); }
-.sva-settings-source-state { display: flex; flex-wrap: wrap; gap: var(--sva-space-2) var(--sva-space-4); margin-top: var(--sva-space-3); font-size: var(--sva-font-xs); line-height: var(--sva-line-height); }
-.sva-config-console .sva-config-advanced .sva-admin-section {
-  padding: var(--sva-settings-padding);
-  border: 1px solid var(--sva-separator-strong);
-  border-radius: 10px;
-  background: var(--sva-surface);
-}
-.sva-settings-group h5.ant-typography { margin: 0; font-size: var(--sva-font-lg); line-height: var(--sva-line-height-compact); }
 .sva-config-console .sva-admin-section > .ant-typography > strong,
 .sva-config-console .sva-admin-section__head .ant-typography > strong { font-size: var(--sva-font-lg); line-height: var(--sva-line-height-compact); }
-.sva-settings-stack .sva-admin-section + .sva-admin-section { margin-top: var(--sva-space-6); }
 .sva-config-console .sva-admin-section__head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sva-space-3); margin-bottom: var(--sva-space-3); }
 .sva-config-console .sva-admin-section .ant-table { background: transparent; font-size: var(--sva-font-sm); line-height: var(--sva-line-height); }
 .sva-config-console .sva-admin-section .ant-table-cell { padding: var(--sva-space-3); }
 .sva-settings-maintenance-table { margin-top: var(--sva-space-4); }
 
-.sva-config-note.ant-typography {
-  margin: var(--sva-space-3) 0 0;
-  font-size: var(--sva-font-sm);
-  line-height: var(--sva-line-height);
-}
 .sva-config-model .ant-alert { margin-top: var(--sva-space-4); }
 .sva-config-advanced { margin-top: 0; }
 .sva-config-advanced > .ant-collapse-item > .ant-collapse-header { padding: var(--sva-space-3) 0; font-size: var(--sva-font-lg); line-height: var(--sva-line-height-compact); font-weight: 500; }
@@ -138,10 +85,6 @@
 .sva-local-data__path {
   display: block;
   margin: var(--sva-space-3) 0;
-  padding: var(--sva-space-3);
-  border: 1px solid var(--sva-separator);
-  border-radius: 8px;
-  background: var(--sva-fill);
   font: var(--sva-font-xs)/var(--sva-line-height) ui-monospace, SFMono-Regular, Menlo, monospace;
   overflow-wrap: anywhere;
 }
@@ -174,7 +117,6 @@
 .sva-local-data__migration.ant-typography {
   margin: var(--sva-space-3) 0 0;
   padding: var(--sva-space-3);
-  border-radius: 8px;
   background: var(--sva-fill);
   font: var(--sva-font-xs)/var(--sva-line-height-reading) ui-monospace, SFMono-Regular, Menlo, monospace;
   white-space: pre-wrap;

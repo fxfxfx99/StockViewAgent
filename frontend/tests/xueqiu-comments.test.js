@@ -160,6 +160,16 @@ test("configured scheduled stocks poll each minute to discover daily background 
   assert.equal(commentsPollInterval({ ...scheduled, prerequisites: automaticNotStarted.prerequisites }), 60_000);
 });
 
+test("missing source and model use one setup instruction, respecting administrator access", () => {
+  const snapshot = { prerequisites: { xueqiu_configured: false, llm_configured: false } };
+  const admin = commentsPrerequisiteNotice(snapshot, true);
+  assert.equal(admin.showSetup, true);
+  assert.match(admin.description, /雪球 Cookie 和模型 API Key/);
+  const member = commentsPrerequisiteNotice(snapshot, false);
+  assert.match(member.description, /请联系管理员/);
+  assert.match(member.description, /API Key/);
+});
+
 test("configuration guidance suppresses duplicate alerts without hiding actual source or model failures", () => {
   const missingCookie = {
     status: "blocked", prerequisites: { xueqiu_configured: false, llm_configured: true },

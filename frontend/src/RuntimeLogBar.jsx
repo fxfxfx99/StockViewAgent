@@ -27,7 +27,7 @@ function RuntimeLogContent({ userId, variant, defaultExpanded }) {
     refetchIntervalInBackground: false,
     retry: (count, error) => !runtimeUnavailable(error) && count < 1,
   });
-  if (runtimeUnavailable(query.error)) return null;
+  if (runtimeUnavailable(query.error)) return variant === "card" ? <p className="runtime-log__empty">当前账户无法查看运行日志。</p> : null;
   const view = runtimeOverviewView(query.data);
   const latest = query.isError
     ? `记录更新失败${query.data ? "，显示上次记录" : ""}`
@@ -35,10 +35,10 @@ function RuntimeLogContent({ userId, variant, defaultExpanded }) {
       : view.latest || "所选时段暂无记录";
   return <section className={`runtime-log${variant === "card" ? " runtime-log--card" : variant === "activity" ? " runtime-log--activity" : ""}`} aria-label="运行日志">
     <div className="runtime-log__summary">
-      <h2 className="runtime-log__heading"><svg className="runtime-log__icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2 10h3l2.5-6 5 12 2.5-6h3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>运行日志</h2>
+      <h2 className="runtime-log__heading">{variant === "card" ? "用量统计" : "运行日志"}</h2>
       <dl className="runtime-log__metrics" aria-label="运行用量">
-        <RuntimeMetric label="LLM 调用" value={view.calls} description={`当前账户 ${formatRuntimeCount(view.calls, false)} 次请求，含重试、失败和待完成。`} />
-        <RuntimeMetric label="已报 Token" value={view.tokens} note={view.unknownTokenCalls > 0 ? "+?" : null} description={`${view.tokens === null ? "Token 用量未知。" : `${formatRuntimeCount(view.tokens, false)} Token。`}${view.unknownTokenCalls > 0 ? `${formatRuntimeCount(view.unknownTokenCalls, false)} 次请求未报告用量。` : ""}`} />
+        <RuntimeMetric label="模型调用" value={view.calls} description={`当前账户 ${formatRuntimeCount(view.calls, false)} 次请求，含重试、失败和待完成。`} />
+        <RuntimeMetric label="已报 Token" value={view.tokens} note={view.unknownTokenCalls > 0 ? "部分未报" : null} description={`${view.tokens === null ? "Token 用量未知。" : `${formatRuntimeCount(view.tokens, false)} Token。`}${view.unknownTokenCalls > 0 ? `${formatRuntimeCount(view.unknownTokenCalls, false)} 次请求未报告用量。` : ""}`} />
         <RuntimeMetric label="采集记录" value={view.collected} description={`${formatRuntimeCount(view.collected, false)} 条，含本机共享来源。`} />
       </dl>
       {!expanded ? <p className={`runtime-log__latest${query.isError ? " runtime-log__error" : ""}`} title={latest}>{latest}</p> : null}
@@ -50,13 +50,13 @@ function RuntimeLogContent({ userId, variant, defaultExpanded }) {
     {expanded ? <div className="runtime-log__details" id={detailsId}>
       <div className="runtime-log__details-heading"><strong>最近记录</strong><Button size="small" type="text" onClick={() => void query.refetch()} loading={query.isFetching}>刷新</Button></div>
       {query.isError ? <p className="runtime-log__notice runtime-log__error" role="alert">{latest}，请刷新重试。</p> : null}
-      <div className="runtime-log__facts">{view.facts.map((fact) => <span key={fact.label}>{fact.label} <strong>{fact.value}</strong></span>)}</div>
-      <p className="runtime-log__notice">{view.notice}按北京时间统计。</p>
+      {view.facts.length > 0 && <div className="runtime-log__facts">{view.facts.map((fact) => <span key={fact.label}>{fact.label} <strong>{fact.value}</strong></span>)}</div>}
+      {query.data ? <details className="runtime-log__notice"><summary>统计范围（北京时间）</summary>{view.notice}</details> : null}
       {view.records.length ? <ol className="runtime-log__records" aria-label="最近运行日志">{view.records.map((record) => <li className="runtime-log__record" key={record.id}>
         <time title={runtimeTime(record.time, { full: true })}>{runtimeTime(record.time)}</time>
         <div><div className="runtime-log__record-title">{record.title}</div>{record.detail ? <div className="runtime-log__record-detail">{record.detail}</div> : null}</div>
         <Tag color={record.tone}>{record.statusLabel}</Tag>
-      </li>)}</ol> : !query.isError ? <p className="runtime-log__empty">{query.isPending ? "读取记录…" : "所选时段暂无记录"}</p> : null}
+      </li>)}</ol> : !query.isError ? <p className="runtime-log__empty">{query.isPending ? "读取记录…" : period === "all" ? "尚无模型调用或采集记录" : "暂无记录，试试其他时段"}</p> : null}
     </div> : null}
   </section>;
 }

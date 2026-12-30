@@ -24,11 +24,6 @@ function score(value) {
     : "—";
 }
 
-function count(value) {
-  const number = Number(value);
-  return Number.isFinite(number) ? Math.max(0, Math.floor(number)).toLocaleString("zh-CN") : "—";
-}
-
 export default function XueqiuCommentCard({ item }) {
   const href = safeXueqiuCommentUrl(item.url);
   const title = commentText(item.title, 180);
@@ -36,7 +31,7 @@ export default function XueqiuCommentCard({ item }) {
   const reason = commentText(item.reason, 700);
   const original = commentText(item.text);
   const category = commentText(item.category, 40);
-  const stance = STANCES[item.stance] || STANCES.neutral;
+  const stance = STANCES[item.stance];
   const risks = Array.isArray(item.risks)
     ? [...new Set(item.risks.map((risk) => commentText(risk, 300)).filter(Boolean))].slice(0, 5)
     : [];
@@ -45,7 +40,7 @@ export default function XueqiuCommentCard({ item }) {
     <article className="sva-comment-card">
       <div className="sva-comment-card__heading">
         <div className="sva-comment-card__tags">
-          <Tag color={stance.color}>{stance.label}</Tag>
+          {stance && <Tag color={stance.color}>{stance.label}</Tag>}
           {category ? <Tag>{CATEGORIES[category] || category}</Tag> : null}
           <span className="sva-comment-card__relevance">相关性 {score(item.relevance_score)} / 100</span>
         </div>
@@ -69,7 +64,6 @@ export default function XueqiuCommentCard({ item }) {
       <footer className="sva-comment-card__meta">
         <span>{commentText(item.author?.name, 80) || "作者未知"}</span>
         <span>{item.created_at ? commentsTime(item.created_at) : "发表时间未知"}（北京时间）</span>
-        <span>赞 {count(item.like_count)} · 回复 {count(item.reply_count)}</span>
         {href ? (
           <a href={href} target="_blank" rel="noopener noreferrer nofollow">雪球原文 ↗</a>
         ) : <span>原文链接不可用</span>}

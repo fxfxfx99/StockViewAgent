@@ -373,6 +373,7 @@ def init_db() -> None:
         conn.execute("BEGIN IMMEDIATE")
         migrated = _migrate_revision_sequence(conn)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_news_revision_sequence ON article_content_revisions(article_id,id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_news_revision_recency ON article_content_revisions(first_observed_at DESC,id DESC)")
         columns = {row[1] for row in conn.execute("PRAGMA table_info(articles)")}
         for name, kind in (("matched_symbols", "TEXT"), ("content", "TEXT"), ("identity_key", "TEXT"),
                            ("fetched_at", "REAL"), ("content_observed_at", "REAL"), ("related_codes", "TEXT"),

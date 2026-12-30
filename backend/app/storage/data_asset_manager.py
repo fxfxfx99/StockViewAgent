@@ -305,6 +305,8 @@ def _infer_asset_meta(rel: str, path: Path) -> dict[str, Any]:
         "data_center.sqlite3": ("sqlite_db", "data_center", "data_collection_store"),
         "merrill.sqlite3": ("sqlite_db", "merrill_clock", "merrill_store"),
         "stock_features.sqlite3": ("sqlite_db", "stock_features", "stock_feature_store"),
+        "training_history.sqlite3": ("sqlite_db", "training_history", "training_history_store"),
+        "training_sessions.sqlite3": ("sqlite_db", "training_sessions", "training_session_store"),
     }
     if name in mapping:
         kind, key, source = mapping[name]
@@ -333,6 +335,8 @@ _CATEGORIES = {
 
 def _category(rel: str) -> str:
     first = rel.split("/", 1)[0]
+    if first in {"training_history.sqlite3", "training_sessions.sqlite3", "portfolio.sqlite3", "quality.sqlite3"}:
+        return "research"
     if first == "knowledge_cache":
         return "knowledge"  # Versions and active prompts must never be treated as TTL caches.
     if rel.startswith("_managed/quarantine/"):

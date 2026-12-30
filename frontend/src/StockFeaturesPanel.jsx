@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Collapse, Empty, Pagination, Spin, Table, Tag } from "antd";
+import { Alert, Button, Collapse, Pagination, Spin, Table, Tag } from "antd";
 import ReloadOutlined from "@ant-design/icons/es/icons/ReloadOutlined";
 import { useAuth } from "./AuthContext.jsx";
 import { safeUrl } from "./components/format.js";
@@ -20,9 +20,9 @@ function Lines({ items, empty }) {
 function Sources({ ids, evidence, quote, sources }) {
   const [open, setOpen] = useState(false);
   const cited = stringList(ids);
-  if (!cited.length) return <p className="stock-feature-note">尚无可追溯来源。</p>;
+  if (!cited.length) return <p className="stock-feature-note">暂无来源</p>;
   const index = open ? new Map(sources.map((source) => [source.source_id, source])) : null;
-  return <details className="stock-feature-sources" onToggle={(event) => setOpen(event.currentTarget.open)}><summary>查看依据 · {cited.join("、")}</summary>{open ? <>{quote ? <blockquote>{quote}</blockquote> : null}{cited.map((id) => {
+  return <details className="stock-feature-sources" onToggle={(event) => setOpen(event.currentTarget.open)}><summary>依据 · {cited.join("、")}</summary>{open ? <>{quote ? <blockquote>{quote}</blockquote> : null}{cited.map((id) => {
     const source = index.get(id);
     const href = safeUrl(source?.url);
     const quotes = [...new Set((Array.isArray(evidence) ? evidence : EMPTY).filter((item) => item.source_id === id).map((item) => item.quote).filter(Boolean))];
@@ -32,7 +32,7 @@ function Sources({ ids, evidence, quote, sources }) {
 
 function SourceFullText({ text }) {
   const [open, setOpen] = useState(false);
-  return <details className="stock-feature-full-source" onToggle={(event) => setOpen(event.currentTarget.open)}><summary>查看已保存的来源内容</summary>{open ? <p className="stock-feature-source-text">{text}</p> : null}</details>;
+  return <details className="stock-feature-full-source" onToggle={(event) => setOpen(event.currentTarget.open)}><summary>来源全文</summary>{open ? <p className="stock-feature-source-text">{text}</p> : null}</details>;
 }
 
 function FeatureGroup({ group, sources }) {
@@ -42,40 +42,51 @@ function FeatureGroup({ group, sources }) {
   const shown = group.items.slice(start, start + FEATURE_PAGE_SIZE);
   return <div className="stock-feature-group"><div className="stock-feature-facts">{shown.map((feature) => {
     const assessment = featureAssessment(feature, sources);
-    return <article key={feature.id} className="stock-feature-fact"><div className="stock-feature-meta"><strong>{feature.label || feature.name || feature.id}</strong><Tag color={assessment.color}>{assessment.label}</Tag></div><p className="stock-feature-value">{featureValue(feature)}</p>{feature.as_of ? <p className="stock-feature-note">资料时间 {featureTime(feature.as_of)}</p> : null}<Sources ids={feature.source_ids} evidence={feature.evidence} quote={feature.quote} sources={sources} /></article>;
+    return <article key={feature.id} className="stock-feature-fact"><div className="stock-feature-meta"><strong>{feature.label || feature.name || feature.id}</strong><Tag color={assessment.color}>{assessment.label}</Tag></div>{feature.value != null && feature.value !== "" ? <p className="stock-feature-value">{featureValue(feature)}</p> : null}{feature.as_of ? <p className="stock-feature-note">资料时间 {featureTime(feature.as_of)}</p> : null}<Sources ids={feature.source_ids} evidence={feature.evidence} quote={feature.quote} sources={sources} /></article>;
   })}</div>{group.items.length > FEATURE_PAGE_SIZE ? <div className="stock-feature-pagination"><span>第 {start + 1}–{start + shown.length} 项，共 {group.items.length} 项</span><Pagination size="small" simple current={current} pageSize={FEATURE_PAGE_SIZE} total={group.items.length} onChange={setPage} showSizeChanger={false} /></div> : null}</div>;
 }
 
 function FeatureFacts({ features, sources }) {
   const groups = groupFeatures(features);
-  return <section className="stock-feature-section stock-feature-fact-section"><div className="stock-feature-section-heading"><h3>这家公司的特征</h3><span>{features.length} 项记录</span></div><p className="stock-feature-note">按类别查看，每页最多 6 项；保留资料时间和原文依据，待核实信息不会作为已知事实使用。</p>{groups.length ? <Collapse accordion destroyOnHidden defaultActiveKey={groups.find((group) => group.key === "business")?.key || groups[0].key} items={groups.map((group) => ({ key: group.key, label: <div className="stock-feature-meta"><strong>{group.label}</strong><span>{group.items.length} 项</span></div>, children: <FeatureGroup group={group} sources={sources} /> }))} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有可提取的公司特征，需先补充公司资料或财务数据。" />}</section>;
+  return <section className="stock-feature-section stock-feature-fact-section"><div className="stock-feature-section-heading"><h3>公司特征</h3>{features.length ? <span>{features.length} 项记录</span> : null}</div>{groups.length ? <Collapse ghost accordion destroyOnHidden defaultActiveKey={groups.find((group) => group.key === "business")?.key || groups[0].key} items={groups.map((group) => ({ key: group.key, label: <div className="stock-feature-meta"><strong>{group.label}</strong><span>{group.items.length} 项</span></div>, children: <FeatureGroup group={group} sources={sources} /> }))} /> : <p className="stock-feature-note">暂无特征，请补充公司资料或财务数据。</p>}</section>;
 }
 
 function FactorDetail({ factor, features, sources }) {
   const exposures = factorExposures(factor, features, sources);
-  return <div className="stock-feature-factor"><h4>为什么与这家公司有关</h4>{exposures.length ? <ul className="stock-feature-lines">{exposures.map((feature) => <li key={feature.id}><strong>{feature.label}</strong>：{feature.value}{!feature.known ? <Tag color="orange">待核实</Tag> : null}</li>)}</ul> : <p className="stock-feature-note">尚无对应的个股特征依据，关联有待核实。</p>}<div className="stock-feature-mechanism"><h4>传导路径</h4><p>{featureText(factor.mechanism, "传导路径尚待补充。")}</p><p>{directionText(factor.direction)}</p></div><div className="stock-feature-condition-grid"><section><h4>成立条件</h4><Lines items={factor.conditions} empty="尚未明确，不能据此判断方向。" /></section><section><h4>反向因素与失效条件</h4><Lines items={factor.counter_factors} empty="尚待补充反向证据。" /></section><section><h4>后续核对</h4><Lines items={factor.watch_points} empty="尚未指定观察指标。" /></section></div><Lines items={factor.missing} /><Sources ids={factor.source_ids} evidence={factor.evidence} sources={sources} /></div>;
+  return <div className="stock-feature-factor"><h4>关联特征</h4>{exposures.length ? <ul className="stock-feature-lines">{exposures.map((feature) => <li key={feature.id}><strong>{feature.label}</strong>：{feature.value}{!feature.known ? <Tag color="orange">待核实</Tag> : null}</li>)}</ul> : <p className="stock-feature-note">尚无对应的个股特征依据，关联有待核实。</p>}<div className="stock-feature-mechanism"><h4>传导路径</h4><p>{featureText(factor.mechanism, "传导路径尚待补充。")}</p><p>{directionText(factor.direction)}</p></div><div className="stock-feature-condition-grid"><section><h4>成立条件</h4><Lines items={factor.conditions} empty="尚未明确，不能据此判断方向。" /></section><section><h4>反向因素与失效条件</h4><Lines items={factor.counter_factors} empty="尚待补充反向证据。" /></section><section><h4>后续核对</h4><Lines items={factor.watch_points} empty="尚未指定观察指标。" /></section></div><Lines items={factor.missing} /><Sources ids={factor.source_ids} evidence={factor.evidence} sources={sources} /></div>;
 }
 
 function FactorLinks({ factors, features, sources }) {
-  return <section className="stock-feature-section"><div className="stock-feature-section-heading"><h3>事件因素如何传导</h3><span>{factors.length} 条条件性关联</span></div><p className="stock-feature-note">由个股特征推导经营影响，再核对市场预期与股价反应。下列路径均需结合具体事件验证。</p>{factors.length ? <Collapse items={factors.map((factor) => ({ key: factor.id || factor.factor_id, label: <div className="stock-feature-meta"><strong>{factor.label || factor.name || factor.factor}</strong><Tag color="orange">待验证推断</Tag></div>, children: <FactorDetail factor={factor} features={features} sources={sources} /> }))} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="现有资料不足以建立个股传导路径。" />}</section>;
+  return <section className="stock-feature-section"><div className="stock-feature-section-heading"><h3>事件传导</h3>{factors.length ? <span>{factors.length} 条推断</span> : null}</div>{factors.length ? <Collapse ghost items={factors.map((factor) => ({ key: factor.id || factor.factor_id, label: <div className="stock-feature-meta"><strong>{factor.label || factor.name || factor.factor}</strong><Tag color="orange">待验证推断</Tag></div>, children: <FactorDetail factor={factor} features={features} sources={sources} /> }))} /> : <p className="stock-feature-note">资料不足，暂无法推断传导路径。</p>}</section>;
 }
 
 function HistoryStats({ stats = {}, sources }) {
-  const behavior = stats.market_behavior || {};
-  const reactions = stats.event_reactions || {};
+  const behavior = stats?.market_behavior || {};
+  const reactions = stats?.event_reactions || {};
   const items = reactions.items || EMPTY;
-  return <section className="stock-feature-section"><div className="stock-feature-section-heading"><h3>历史观测</h3><span>描述已发生的反应</span></div><div className="stock-feature-observations"><div><span>日收益样本</span><strong>{behavior.sample_size ?? 0} 个交易日</strong></div><div><span>20 日区间涨跌幅</span><strong>{featurePercent(behavior.return_20d_pct)}</strong></div><div><span>年化波动率 · {behavior.volatility_sample_size || 60} 日样本</span><strong>{featurePercent(behavior.volatility_60d_pct)}</strong></div><div><span>历史事件样本</span><strong>{reactions.sample_size ?? 0} 条</strong></div></div>{behavior.window_start || behavior.window_end ? <p className="stock-feature-note">行情窗口 {featureText(behavior.window_start, "未知")} 至 {featureText(behavior.window_end, "未知")} · 市场基准 {featureText(behavior.benchmark, "未提供")}</p> : null}<Lines items={behavior.limitations} /><p className="stock-feature-note">事件之后的收益反映时间上的关联；同期市场、行业和其他消息也会影响价格。</p>{items.length ? <Collapse items={[{ key: "reactions", label: `查看事件反应样本（${items.length}）`, children: <Table size="small" pagination={{ pageSize: 6, hideOnSinglePage: true }} scroll={{ x: 800 }} rowKey={(item) => `${item.event_id}:${item.window_sessions}`} dataSource={items} columns={[
+  return <section className="stock-feature-section">
+    <div className="stock-feature-section-heading"><h3>历史观测</h3></div>
+    {behavior.sample_size == null && reactions.sample_size == null && behavior.return_20d_pct == null && behavior.volatility_60d_pct == null ? null : <div className="stock-feature-observations">
+      <div><span>日收益样本</span><strong>{behavior.sample_size == null ? "—" : `${behavior.sample_size} 个交易日`}</strong></div>
+      <div><span>20 日区间涨跌幅</span><strong>{featurePercent(behavior.return_20d_pct)}</strong></div>
+      <div><span>年化波动率{behavior.volatility_sample_size != null ? ` · ${behavior.volatility_sample_size} 日样本` : ""}</span><strong>{featurePercent(behavior.volatility_60d_pct)}</strong></div>
+      <div><span>历史事件样本</span><strong>{reactions.sample_size == null ? "—" : `${reactions.sample_size} 条`}</strong></div>
+    </div>}
+    {behavior.window_start || behavior.window_end ? <p className="stock-feature-note">行情窗口 {featureText(behavior.window_start, "未知")} 至 {featureText(behavior.window_end, "未知")} · 市场基准 {featureText(behavior.benchmark, "未提供")}</p> : null}
+    <Lines items={behavior.limitations} />
+    {items.length ? <p className="stock-feature-note">事后收益仅反映时间关联，也受同期市场、行业和其他消息影响。</p> : null}
+    {items.length ? <Collapse ghost items={[{ key: "reactions", label: `查看事件反应样本（${items.length}）`, children: <Table size="small" pagination={{ pageSize: 6, hideOnSinglePage: true }} scroll={{ x: 800 }} rowKey={(item) => `${item.event_id}:${item.window_sessions}`} dataSource={items} columns={[
     { title: "事件 / 日期", key: "event", render: (_, item) => <div>{item.title || item.event_id}<div className="stock-feature-note">{item.event_date}</div><Sources ids={item.source_ids} evidence={item.evidence} sources={sources} /></div> },
-    { title: "观察窗口", dataIndex: "window_sessions", width: 100, render: (value) => `${value} 个交易日` },
+    { title: "观察窗口", dataIndex: "window_sessions", width: 100, render: (value) => value == null ? "—" : `${value} 个交易日` },
     { title: "个股收益", dataIndex: "stock_return_pct", render: featurePercent, width: 100 },
     { title: "基准收益", dataIndex: "benchmark_return_pct", render: featurePercent, width: 100 },
     { title: "超额收益", dataIndex: "excess_return_pct", render: featurePercent, width: 100 },
     { title: "收益起点", dataIndex: "baseline", render: (value) => value === "event_day_or_prior_close" ? "事件日或前一交易日收盘" : featureText(value, "未提供"), width: 140 },
-  ]} /> }]} /> : <p className="stock-feature-note">尚无可用的事件反应样本，不能估计事件影响的幅度。</p>}<Lines items={reactions.limitations} /></section>;
+  ]} /> }]} /> : <p className="stock-feature-note">暂无事件样本，无法估计影响幅度。</p>}<Lines items={reactions.limitations} /></section>;
 }
 
 function VersionHistory({ history }) {
-  return <section className="stock-feature-section"><div className="stock-feature-section-heading"><h3>版本与每周变化</h3><span>{history.length} 个版本</span></div>{history.length ? <Collapse items={history.map((version) => ({ key: version.version_id, label: <div className="stock-feature-meta"><span>{featureTime(version.created_at)}</span><span>版本 {version.version_id}</span></div>, children: <VersionChanges version={version} /> }))} /> : <p className="stock-feature-note">建立第一份特征库后，会保留版本和变化记录。</p>}</section>;
+  return <section className="stock-feature-section"><div className="stock-feature-section-heading"><h3>版本变化</h3>{history.length ? <span>{history.length} 个版本</span> : null}</div>{history.length ? <Collapse ghost items={history.map((version) => ({ key: version.version_id, label: <div className="stock-feature-meta"><span>{featureTime(version.created_at)}</span><span>版本 {version.version_id}</span></div>, children: <VersionChanges version={version} /> }))} /> : <p className="stock-feature-note">暂无版本记录</p>}</section>;
 }
 
 function VersionChanges({ version }) {
@@ -101,17 +112,26 @@ function FeaturesContent({ symbol, userId, isAdmin }) {
   const gaps = coverageGaps(coverage, features);
   const error = query.error || refresh.error;
   const refreshNotice = !refresh.isPending && !refresh.error ? featureRefreshNotice(refresh.data?.refresh_status) : null;
-  return <div className="stock-features-panel"><header className="stock-feature-heading"><div><h2>个股特征库</h2><p>围绕 {snapshot?.name || symbol} 的业务、财务与风险敞口，逐周积累可追溯的判断依据。</p></div><Button icon={<ReloadOutlined aria-hidden="true" />} loading={refresh.isPending} disabled={!symbol || query.isPending} onClick={() => refresh.mutate()}>更新特征库</Button></header>
-    <div className="stock-feature-update-info"><span>{schedule.enabled === false ? "自动更新已暂停" : schedule.cadence === "weekly" ? "每周更新" : "更新计划待确认"} · 北京时间</span><span>版本创建 {featureTime(snapshot?.created_at)}</span><span>最后检查 {featureTime(schedule.last_success_at || snapshot?.last_checked_at)}</span><span>下次检查 {featureTime(schedule.next_due_at)}</span></div>
-    <p className="stock-feature-note">更新使用已采集的本地资料，保留特征变化与检查记录。资料尚未补充的字段会标记为未知。{isAdmin ? <> <Link to="/data?tab=knowledge">缓存与版本管理 →</Link></> : null}</p>
+  return <div className="stock-features-panel">
+    <header className="stock-feature-heading">
+      <h2>{snapshot?.name || symbol}{!query.isPending && !snapshot && !mismatch && !query.isError ? " · 暂无特征" : ""}</h2>
+      <Button icon={<ReloadOutlined aria-hidden="true" />} loading={refresh.isPending} disabled={!symbol || query.isPending} onClick={() => refresh.mutate()}>{snapshot ? "更新特征库" : "建立特征库"}</Button>
+    </header>
+    {data ? <div className="stock-feature-update-info">
+      {schedule.enabled === false ? <span>自动更新已暂停</span> : schedule.cadence === "weekly" ? <span>每周更新（北京）</span> : null}
+      {snapshot?.created_at ? <span>创建于 {featureTime(snapshot.created_at)}</span> : null}
+      {schedule.last_success_at || snapshot?.last_checked_at ? <span>上次检查 {featureTime(schedule.last_success_at || snapshot?.last_checked_at)}</span> : null}
+      {schedule.enabled !== false && schedule.next_due_at ? <span>计划检查 {featureTime(schedule.next_due_at)}</span> : null}
+      {isAdmin ? <Link to="/data?tab=knowledge">管理缓存与版本</Link> : null}
+    </div> : null}
     {error ? <Alert type="warning" showIcon message={refresh.error ? "特征库更新未完成" : "特征库读取失败"} description={api.getApiErrorMessage(error)} action={query.isError ? <Button size="small" onClick={() => query.refetch()}>重试</Button> : null} /> : null}
     {refreshNotice ? <Alert showIcon {...refreshNotice} /> : null}
-    {schedule.last_error ? <Alert type="warning" showIcon message="最近一次资料读取失败" description={schedule.enabled === false ? "已有版本已保留。可点击「更新特征库」重试。" : "已有版本已保留，将在下次计划检查时自动重试。"} /> : null}
+    {schedule.last_error ? <Alert type="warning" showIcon message="最近一次资料读取失败" description={schedule.enabled === false ? "已保留原版本，请手动重试。" : "已保留原版本，下次检查时自动重试。"} /> : null}
     {mismatch ? <Alert type="error" showIcon message="返回资料与当前股票不一致，已停止展示。" /> : null}
     {query.isPending ? <div className="stock-feature-loading"><Spin aria-label="读取个股特征库" /></div> : snapshot ? <>
-      <section className="stock-feature-coverage"><div className="stock-feature-meta"><Tag color={coverage.status === "ready" ? "blue" : "orange"}>{coverage.status === "ready" ? "现有采集范围已覆盖" : coverage.status === "empty" ? "资料尚不足" : "资料覆盖不完整"}</Tag><span>{sources.length} 份来源</span><span>版本 {snapshot.version_id}</span></div>{gaps.length ? <details open={coverage.status === "empty"}><summary>待补充与未知（{gaps.length}）</summary><Lines items={gaps} /></details> : null}<Lines items={coverage.warnings} /></section>
-      <FactorLinks factors={factors} features={features} sources={sources} /><FeatureFacts features={features} sources={sources} /><HistoryStats stats={snapshot.stats} sources={sources} /><VersionHistory history={data?.history || EMPTY} />
-    </> : !mismatch && !query.isError ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚未建立特征库。点击「更新特征库」从已采集资料创建第一版。" /> : null}
+      <section className="stock-feature-coverage"><div className="stock-feature-meta">{coverage.status ? <Tag color={coverage.status === "ready" ? "blue" : "orange"}>{coverage.status === "ready" ? "已覆盖" : coverage.status === "empty" ? "资料不足" : "覆盖不全"}</Tag> : null}{Array.isArray(snapshot.evidence_sources) ? <span>{sources.length} 份来源</span> : null}{snapshot.version_id ? <span>版本 {snapshot.version_id}</span> : null}</div>{gaps.length ? <details open={coverage.status === "empty"}><summary>待补充（{gaps.length}）</summary><Lines items={gaps} /></details> : null}<Lines items={coverage.warnings} /></section>
+      <FeatureFacts features={features} sources={sources} /><FactorLinks factors={factors} features={features} sources={sources} /><HistoryStats stats={snapshot.stats} sources={sources} /><VersionHistory history={data?.history || EMPTY} />
+    </> : null}
   </div>;
 }
 

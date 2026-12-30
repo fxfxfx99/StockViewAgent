@@ -56,7 +56,7 @@ export function planPayload(values) {
   if (target_type === "topic" && !keywords.length) throw new Error("主题观察至少填写一个关键词。");
   const target_code = target_type === "stock" ? normalizeTrackingSymbol(values.target_code) : target_type === "index" ? values.target_code : "";
   const target_symbols = target_type === "stock_list" ? parseStockSymbols(values.target_symbols) : [];
-  if (target_type === "stock" && !target_code) throw new Error("请输入有效 A 股代码，例如600519。");
+  if (target_type === "stock" && !target_code) throw new Error("请输入有效的 A 股代码。");
   if (target_type === "index" && !INDEX_OPTIONS.some((item) => item.value === target_code)) throw new Error("请选择大盘指数。");
   if (!TARGET_OPTIONS.some((item) => item.value === target_type)) throw new Error("请选择观察对象。");
   if (!FREQUENCY_OPTIONS.some((item) => item.value === Number(values.interval_minutes))) throw new Error("请选择检查频率。");
@@ -66,7 +66,7 @@ export function planPayload(values) {
 }
 
 export function targetLabel(plan) {
-  if (plan?.target_type === "stock_list") return `股票列表 · ${plan.target_symbols?.length || 0}只`;
+  if (plan?.target_type === "stock_list") return plan.target_symbols ? `股票列表 · ${plan.target_symbols.length}只` : "股票列表";
   if (plan?.target_type === "index") return INDEX_OPTIONS.find((item) => item.value === plan.target_code)?.label || plan.target_code;
   return plan?.target_type === "topic" ? "主题 / 事件" : plan?.target_code || "个股";
 }
@@ -98,7 +98,8 @@ export function reportLines(value) {
 }
 
 export function budgetState(usage, config) {
-  const used = Math.max(0, Number(usage?.calls_used ?? usage?.used) || 0);
+  const calls = usage?.calls_used ?? usage?.used;
+  const used = calls != null && calls !== "" && Number.isFinite(Number(calls)) && Number(calls) >= 0 ? Number(calls) : null;
   const limit = Number(usage?.daily_call_limit ?? usage?.limit ?? config?.daily_call_limit);
-  return { used, limit: Number.isFinite(limit) && limit > 0 ? limit : null, exhausted: Number.isFinite(limit) && limit > 0 && used >= limit };
+  return { used, limit: Number.isFinite(limit) && limit > 0 ? limit : null, exhausted: used !== null && Number.isFinite(limit) && limit > 0 && used >= limit };
 }

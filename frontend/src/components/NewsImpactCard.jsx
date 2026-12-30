@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Button, Card, Collapse, Space, Tag, Tooltip, Typography } from "antd";
+import { Alert, Button, Collapse, Space, Tag, Tooltip, Typography } from "antd";
 import { ThesisComposer } from "../TrackingComponents.jsx";
 import { newsEvidence } from "../trackingViewModel.js";
 import {
@@ -250,7 +250,7 @@ function CombinedSources({ articles }) {
 function StockFeatureImpacts({ impacts, version, sources, context }) {
   const factors = new Map((context?.matched_factors || []).map((factor) => [factor.factor_id || factor.id, factor]));
   const features = new Map((context?.features || []).map((feature) => [feature.feature_id || feature.id, feature]));
-  return <div className="analysis-source-list"><Paragraph type="secondary">依据个股特征库{version ? `版本 ${version}` : ""}。以下经营与估值传导属于待验证推断。</Paragraph>{impacts.map((impact, index) => <section className="analysis-source" key={`${impact.factor_id || "factor"}:${index}`}>
+  return <div className="analysis-source-list"><Paragraph type="secondary">依据个股特征库{version ? `版本 ${version}` : ""}。</Paragraph>{impacts.map((impact, index) => <section className="analysis-source" key={`${impact.factor_id || "factor"}:${index}`}>
     <Space wrap><Text strong>{factors.get(impact.factor_id)?.label || factors.get(impact.factor_id)?.name || "个股传导路径"}</Text><Tag color="orange">待验证推断</Tag></Space>
     <Paragraph><Text strong>本公司暴露：</Text>{impact.exposure || "尚未说明对应特征。"}</Paragraph>
     <Paragraph><Text strong>经营影响：</Text>{impact.operating_impact || "影响尚待核实。"}</Paragraph>
@@ -276,7 +276,6 @@ function AnalysisKnowledgeVersions({ analysis }) {
   if (!recorded.length) return null;
   return <details className="analysis-list analysis-knowledge-versions">
     <summary>分析使用的知识版本</summary>
-    <Paragraph type="secondary">记录本次结论实际使用的版本，便于核对历史依据。</Paragraph>
     <ul>{recorded.map((row) => <li key={row.key}><Text strong>{row.label}</Text>{row.fields.map(([label, value]) => <div key={label}>{label}：<Text code copyable={{ text: value }}>{value}</Text></div>)}</li>)}</ul>
   </details>;
 }
@@ -459,7 +458,7 @@ export default function NewsImpactCard({ item, symbol }) {
     });
   }
   return (
-    <Card className="news-card" variant="borderless">
+    <article className="news-card">
       <div className="news-meta">
         <span>
           {formatTime(item.published_at || item.published_ts || item.published)}
@@ -512,9 +511,9 @@ export default function NewsImpactCard({ item, symbol }) {
           <Tag color={sameDirection ? sentimentColors[analysis.sentiment] : undefined}>
             {directionLabels[analysis.impact_direction] || "方向待评估"}
           </Tag>
-          <Tag>影响强度 {number(analysis.impact_strength, 0)} / 100</Tag>
-          <Tag>{horizons[analysis.time_horizon] || "周期未知"}</Tag>
-          <Tag>置信度 {number(analysis.confidence, 0)} / 100</Tag>
+          {analysis.impact_strength != null && <Text type="secondary">影响强度 {number(analysis.impact_strength, 0)} / 100</Text>}
+          {horizons[analysis.time_horizon] && <Text type="secondary">{horizons[analysis.time_horizon]}</Text>}
+          {analysis.confidence != null && <Text type="secondary">置信度 {number(analysis.confidence, 0)} / 100</Text>}
         </Space>
       ) : null}
       {hasQualityNotice ? (
@@ -584,6 +583,6 @@ export default function NewsImpactCard({ item, symbol }) {
       <CombinedSources articles={sourceArticles} />
       {symbol && item.id != null ? <div className="tracking-news-action"><Button type="link" onClick={() => setComposerOpen(true)}>保存为关注判断</Button></div> : null}
       {composerOpen ? <ThesisComposer symbol={symbol} initial={{ reason: analysis?.reasoning || analysis?.event_summary || item.title || "", watch_conditions: strings(analysis?.watch_points || analysis?.confirmation_conditions).join("\n"), invalidation_conditions: strings(analysis?.invalidation_conditions).join("\n") }} evidenceRefs={[newsEvidence(item)]} onClose={() => setComposerOpen(false)} /> : null}
-    </Card>
+    </article>
   );
 }

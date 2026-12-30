@@ -32,6 +32,13 @@ export function commentsPrerequisiteNotice(snapshot, isAdmin) {
     || (!automatic && snapshot.prerequisites.xueqiu_configured === false);
   const needsModel = snapshot.prerequisites.llm_configured === false;
   if (!needsCookie && !needsModel) return null;
+  if (isAdmin && needsCookie && needsModel && !needsLogin && !needsVerification) {
+    return {
+      message: "评论采集与筛选待配置",
+      description: "请填写雪球 Cookie 和模型 API Key。",
+      showSetup: true,
+    };
+  }
   const sourceInstruction = needsLogin || needsVerification
     ? (isAdmin
       ? "登录或验证雪球后，在设置中更新 Cookie。"

@@ -50,6 +50,7 @@ test("actual metrics never use budget reservations or infer missing values as ze
   assert.equal(empty.tokens, 0);
   assert.equal(empty.collected, 0);
   assert.equal(empty.records.length, 0);
+  assert.deepEqual(empty.facts, []);
 });
 
 test("unknown model usage stays separate from reported tokens, including failed requests", () => {

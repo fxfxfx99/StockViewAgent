@@ -10,7 +10,6 @@ from app.storage import profile_store
 _SYMBOL_RE = re.compile(r"^[A-Z0-9.^]{1,16}$")
 
 _LEGACY_FILE = "watchlist.json"
-DEFAULT_SYMBOLS = ("600519.SS", "000001.SZ", "600036.SS", "000333.SZ", "601318.SS")
 
 
 def _watchlists_dir() -> Path:
@@ -40,11 +39,11 @@ def load_symbols(user_id: int) -> list[str]:
     if not p.exists():
         data_asset_manager.atomic_write_json(
             p,
-            {"symbols": list(DEFAULT_SYMBOLS)},
+            {"symbols": []},
             kind="watchlist",
             key=str(user_id),
             source="default",
-            item_count=len(DEFAULT_SYMBOLS),
+            item_count=0,
             backup=False,
         )
     raw = json.loads(p.read_text(encoding="utf-8"))
@@ -62,8 +61,7 @@ def load_symbols(user_id: int) -> list[str]:
 def load_all_symbols_union() -> list[str]:
     """Read existing watchlists for shared jobs without creating default holdings.
 
-    Explicit user-facing load_symbols keeps its first-use defaults and legacy
-    migration. Background collectors can read the legacy admin list directly.
+    Background collectors can read the legacy admin list directly.
     """
     directory = settings.data_dir / "watchlists"
     paths = sorted(directory.glob("*.json")) if directory.exists() and not directory.is_symlink() else []

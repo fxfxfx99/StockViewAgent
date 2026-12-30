@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.deps.auth import require_admin
-from app.services import knowledge_cache_manager as manager, prompt_registry
+from app.services import knowledge_cache_manager as manager, prompt_registry, research_quality
 from app.storage import knowledge_cache_store as cache
 from app.storage.users_store import UserRecord
 
@@ -106,3 +106,21 @@ def reset_prompt(name: str, body: MutationBody, user: Admin):
 def activate_prompt(name: str, body: ActivateBody, user: Admin):
     return checked(prompt_registry.activate_prompt, name, body.revision_id, reason=body.reason,
                    actor_id=user.id, expected_revision=body.expected_revision)
+
+
+@router.get("/quality")
+def quality(user: Admin):
+    return checked(research_quality.dashboard, user.id)
+
+
+@router.get("/quality/promptfoo")
+def promptfoo(user: Admin):
+    return checked(research_quality.promptfoo_config, user.id)
+
+
+@router.post("/quality")
+async def run_quality(body: research_quality.Evaluation, user: Admin):
+    try:
+        return await research_quality.evaluate(user.id, body)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc

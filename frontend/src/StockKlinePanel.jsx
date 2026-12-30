@@ -1,8 +1,7 @@
 import { forwardRef, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import ReactECharts from "echarts-for-react";
 import { App as AntApp, Button, Card, Spin, Alert, Grid } from "antd";
-import { DownOutlined, LineChartOutlined } from "@ant-design/icons";
+import { DownOutlined } from "@ant-design/icons";
 import { useThemeMode } from "./ThemeModeProvider.jsx";
 import { useAuth } from "./AuthContext.jsx";
 import * as api from "./api";
@@ -10,10 +9,11 @@ import { buildCandleVolumeChartOption, candlePaletteFromStyles, formatCandleDate
 import KlineIndicatorControls, { useKlineIndicatorSettings } from "./KlineIndicatorControls.jsx";
 import useKlineViewport from "./useKlineViewport.js";
 import { candleFocus, focusCandleOption } from "./stockContextViewModel.js";
-import { qk } from "./hooks/queryKeys.js";
 import "./KlineViewportControls.css";
 
 const EMPTY_CANDLES = [];
+const priceFormat = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 8 });
+const formatPrice = (price) => Number.isFinite(price) ? priceFormat.format(price) : "—";
 const MARKET_TIME_ZONE = "Asia/Shanghai";
 const intradayTime = new Intl.DateTimeFormat("zh-CN", { timeZone: MARKET_TIME_ZONE, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 const isDailyInterval = (interval) => ["1d", "1wk", "1mo"].includes(interval);
@@ -94,6 +94,8 @@ function fmtWanLots(lots) {
  */
 const StockKlinePanel = forwardRef(function StockKlinePanel(
   {
+    klineQuery,
+    intervalControl,
     embedded = false,
     symbol = "",
     chartHeight = 520,
@@ -106,7 +108,6 @@ const StockKlinePanel = forwardRef(function StockKlinePanel(
   ref
 ) {
   const { message } = AntApp.useApp();
-  const qc = useQueryClient();
   const { mode } = useThemeMode();
   const { user } = useAuth();
   const screens = Grid.useBreakpoint();
@@ -128,13 +129,6 @@ const StockKlinePanel = forwardRef(function StockKlinePanel(
   const resolvedChartHeight = getKlineChartHeight(chartHeight, indicatorSettings);
   const klineSymbol = symbol.trim().toUpperCase();
 
-  const klineQuery = useQuery({
-    queryKey: qk.kline(klineSymbol, range, interval),
-    queryFn: () => api.getKline(klineSymbol, range, interval),
-    enabled: !!klineSymbol?.trim(),
-    staleTime: 60_000,
-  });
-
   const bundle = klineQuery.data ?? null;
   const candles = bundle?.candles || EMPTY_CANDLES;
   const visibleBars = indicatorSettings.display.visibleBars;
@@ -144,7 +138,7 @@ const StockKlinePanel = forwardRef(function StockKlinePanel(
     visibleBars,
   });
   const indicatorHints = useMemo(() => getIndicatorDataHints(candles, indicatorSettings), [candles, indicatorSettings]);
-  const loading = klineQuery.isFetching;
+  const { isFetching: loading, refetch } = klineQuery;
   const err = klineQuery.isError ? api.getApiErrorMessage(klineQuery.error) : "";
 
   useImperativeHandle(
@@ -156,7 +150,7 @@ const StockKlinePanel = forwardRef(function StockKlinePanel(
           message.warning("请先选择股票");
           return;
         }
-        void qc.invalidateQueries({ queryKey: qk.kline(s, range, interval) });
+        void refetch();
       },
       download: () => {
         if (!bundle?.candles?.length) {
@@ -172,13 +166,14 @@ const StockKlinePanel = forwardRef(function StockKlinePanel(
         return Boolean(bundle?.candles?.length);
       },
     }),
-    [bundle, interval, klineSymbol, loading, message, qc, range]
+    [bundle, interval, klineSymbol, loading, message, refetch, range]
   );
 
   const chartOption = useMemo(() => {
     if (!candles.length) return null;
     const option = buildCandleVolumeChartOption({
       candles,
+      baseHeight: chartHeight,
       palette,
       aggregateFromDaily: false,
       viewMode: "1d",
@@ -198,71 +193,76 @@ const StockKlinePanel = forwardRef(function StockKlinePanel(
       volumeAxisFormatter: volAxisLabel,
     });
     return applyViewport(focusCandleOption(option, candles, highlightDate));
-  }, [candles, interval, indicatorSettings, palette, highlightDate, compact, visibleBars, applyViewport, revision]);
+  }, [candles, chartHeight, interval, indicatorSettings, palette, highlightDate, compact, visibleBars, applyViewport, revision]);
   const focus = candleFocus(candles, highlightDate);
 
   const m = bundle?.metrics || {};
+  const last = candles.at(-1);
+  const asOf = Number.isFinite(bundle?.data_as_of)
+    ? formatCandleDate(bundle.data_as_of, MARKET_TIME_ZONE)
+    : bundle?.data_as_of || (Number.isFinite(last?.t) ? candleLabel(last, interval) : "");
+  const timestamp = asOf && <span className={`market-quote-date${bundle?.cache_stale ? " is-stale" : ""}`}>
+    截至 {asOf}{bundle?.cache_stale && " · 缓存"}
+  </span>;
 
-  const metrics = m
-    ? [
-        {
-          key: "price",
-          label: "最新价",
-          value: m.latest_close != null ? String(m.latest_close) : "—",
-          unit: m.currency === "CNY" ? "元" : m.currency || "",
-          tone: null,
-          emphasis: true,
-        },
-        {
-          key: "chg",
-          label: "涨跌幅",
-          value:
-            m.change_pct != null ? `${m.change_pct > 0 ? "+" : ""}${m.change_pct}%` : "—",
-          tone: m.change_pct > 0 ? "up" : m.change_pct < 0 ? "down" : null,
-          emphasis: true,
-        },
-        { key: "prev", label: "昨收", value: m.previous_close ?? "—" },
-        { key: "open", label: "今开", value: m.latest_open ?? "—" },
-        { key: "high", label: "最高", value: m.latest_high ?? "—" },
-        { key: "low", label: "最低", value: m.latest_low ?? "—" },
-        { key: "vol", label: "成交量", value: fmtVol(m.latest_volume) },
-        { key: "amt", label: "成交额", value: fmtAmt(m.latest_amount) },
-        {
-          key: "turn",
-          label: "换手率",
-          value: m.latest_turnover_rate != null ? `${m.latest_turnover_rate}%` : "—",
-        },
-        { key: "pe", label: "市盈率", value: m.pe_ttm != null ? String(m.pe_ttm) : "—" },
-        {
-          key: "mcap",
-          label: "总市值",
-          value: m.total_market_cap_yuan != null ? fmtMcapYuan(m.total_market_cap_yuan) : "—",
-          sub:
-            m.float_market_cap_yuan != null
-              ? `流通 ${fmtMcapYuan(m.float_market_cap_yuan)}`
-              : null,
-        },
-        {
-          key: "up",
-          label: "涨停",
-          value: m.limit_up != null ? Number(m.limit_up).toFixed(2) : "—",
-          tone: "up",
-        },
-        {
-          key: "down",
-          label: "跌停",
-          value: m.limit_down != null ? Number(m.limit_down).toFixed(2) : "—",
-          tone: "down",
-        },
-        {
-          key: "vr",
-          label: "量比",
-          value: m.volume_ratio != null ? Number(m.volume_ratio).toFixed(2) : "—",
-        },
-        { key: "inner", label: "内盘", value: fmtWanLots(m.inner_lots), tone: "down" },
-        { key: "outer", label: "外盘", value: fmtWanLots(m.outer_lots), tone: "up" },
-      ]
-    : [];
+  const metrics = [
+    {
+      key: "price",
+      label: "最新价",
+      value: formatPrice(m.latest_close),
+      unit: m.currency === "CNY" ? "元" : m.currency || "",
+      tone: null,
+      emphasis: true,
+    },
+    {
+      key: "chg",
+      label: "涨跌幅",
+      value:
+        m.change_pct != null ? `${m.change_pct > 0 ? "+" : ""}${m.change_pct}%` : "—",
+      tone: m.change_pct > 0 ? "up" : m.change_pct < 0 ? "down" : null,
+      emphasis: true,
+    },
+    { key: "prev", label: "前收", value: formatPrice(m.previous_close) },
+    { key: "open", label: "开盘", value: formatPrice(m.latest_open) },
+    { key: "high", label: "最高", value: formatPrice(m.latest_high) },
+    { key: "low", label: "最低", value: formatPrice(m.latest_low) },
+    { key: "vol", label: "成交量", value: fmtVol(m.latest_volume) },
+    { key: "amt", label: "成交额", value: fmtAmt(m.latest_amount) },
+    {
+      key: "turn",
+      label: "换手率",
+      value: m.latest_turnover_rate != null ? `${m.latest_turnover_rate}%` : "—",
+    },
+    { key: "pe", label: "市盈率", value: m.pe_ttm != null ? String(m.pe_ttm) : "—" },
+    {
+      key: "mcap",
+      label: "总市值",
+      value: m.total_market_cap_yuan != null ? fmtMcapYuan(m.total_market_cap_yuan) : "—",
+      sub:
+        m.float_market_cap_yuan != null
+          ? `流通 ${fmtMcapYuan(m.float_market_cap_yuan)}`
+          : null,
+    },
+    {
+      key: "up",
+      label: "涨停",
+      value: m.limit_up != null ? Number(m.limit_up).toFixed(2) : "—",
+      tone: "up",
+    },
+    {
+      key: "down",
+      label: "跌停",
+      value: m.limit_down != null ? Number(m.limit_down).toFixed(2) : "—",
+      tone: "down",
+    },
+    {
+      key: "vr",
+      label: "量比",
+      value: m.volume_ratio != null ? Number(m.volume_ratio).toFixed(2) : "—",
+    },
+    { key: "inner", label: "内盘", value: fmtWanLots(m.inner_lots), tone: "down" },
+    { key: "outer", label: "外盘", value: fmtWanLots(m.outer_lots), tone: "up" },
+  ];
 
   const primary = metrics.find((item) => item.key === "price");
   const change = metrics.find((item) => item.key === "chg");
@@ -278,13 +278,15 @@ const StockKlinePanel = forwardRef(function StockKlinePanel(
   const body = (
     <div className="market-kline" ref={panelRef}>
       <Spin spinning={loading}>
+        {primary.value !== "—" && <>
         <div className="market-quote-summary">
           <div className="market-quote-price">
             <div className="market-quote-price__value">{primary.value}
               {primary.unit ? <span>{primary.unit}</span> : null}
             </div>
             <div className={`market-quote-price__change${change.tone ? ` is-${change.tone}` : ""}`}>
-              {m.latest_close != null ? <><span>{change.value}</span><span className="market-quote-price__label">涨跌幅</span></> : "等待行情数据"}
+              {m.change_pct != null && <span aria-label={`涨跌幅 ${change.value}`}>{change.value}</span>}
+              {timestamp}
             </div>
           </div>
           <dl className="market-quote-core">{coreMetrics.map(renderMetric)}</dl>
@@ -298,32 +300,31 @@ const StockKlinePanel = forwardRef(function StockKlinePanel(
           <dl>{detailMetrics.map(renderMetric)}</dl>
         </div>
 
+        </>}
         <div className="market-chart-caption stock-replay-chart-toolbar">
-          <span>{interval === "1wk" ? "周线走势" : interval === "1mo" ? "月线走势" : "日线走势"}</span>
-          <div className="stock-replay-viewport-actions" role="group" aria-label="股票 K 线显示范围">
-            <Button size="small" onClick={resetViewport} disabled={!candles.length}>最近 {visibleBars} 根</Button>
-            <Button size="small" onClick={showAll} disabled={!candles.length}>全部</Button>
-          </div>
+          {intervalControl}
+          {candles.length > 0 && <div className="stock-replay-viewport-actions" role="group" aria-label="股票 K 线显示范围">
+            <Button size="small" onClick={resetViewport}>最近 {visibleBars} 根</Button>
+            <Button size="small" onClick={showAll}>全部</Button>
+          </div>}
         </div>
+        {primary.value === "—" && timestamp}
+        {candles.length > 0 && <>
         <KlineIndicatorControls settings={indicatorSettings} onChange={setIndicatorSettings} compact={compact} />
         {highlightDate ? <p className="market-data-asof">日期定位 {highlightDate}：{focus ? `${focus.exact ? "对应行情" : "最近可用行情"} ${focus.date}${interval !== "1d" ? "（当前为聚合周期）" : ""}` : "已加载行情未覆盖该日期"}。</p> : null}
+        </>}
         {chartOption ? (
           <div className="market-canvas" aria-label={`${displayName || klineSymbol} K 线及技术指标`}>
             <ReactECharts option={chartOption} onEvents={onEvents} style={{ height: resolvedChartHeight, width: "100%" }} notMerge lazyUpdate autoResize />
           </div>
-        ) : <div className="market-chart-empty" style={{ minHeight: chartHeight }} role="status">
-          <LineChartOutlined aria-hidden="true" />
+        ) : <div className="market-chart-empty" role="status">
           <strong>{loading ? "正在读取行情" : err ? "行情暂不可用" : "暂无行情数据"}</strong>
-          {!loading ? <span>{err ? "刷新重试" : "刷新或选择其他股票"}</span> : null}
+          {!loading && <Button size="small" onClick={() => refetch()}>重试</Button>}
         </div>}
         {candles.length && indicatorHints.length ? <div className="stock-replay-indicator-hints" role="status">{indicatorHints.map((hint) => <p key={hint}>{hint}</p>)}</div> : null}
       </Spin>
 
       {err ? <Alert type="error" showIcon className="market-data-alert" message={err} /> : null}
-      {bundle?.data_as_of ? <p className={`market-data-asof${bundle.cache_stale ? " is-stale" : ""}`}>
-        <span className="market-data-asof__dot" aria-hidden="true" />
-        数据截至 {bundle.data_as_of}{bundle.cache_stale ? " · 缓存数据" : ""}
-      </p> : null}
     </div>
   );
 

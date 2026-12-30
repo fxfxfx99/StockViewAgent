@@ -37,6 +37,7 @@ from app.routers import (
     investment_research,
     news,
     overseas_news,
+    portfolio,
     quant,
     research,
     runtime,
@@ -47,12 +48,24 @@ from app.routers import (
     stocks,
     transaction_agent,
     tracking,
+    training,
     watchlist,
     xueqiu,
 )
 from app.storage import company_fundamentals_store, decision_signal_store, news_store, stock_picker_agent_store, strategy_knowledge_store, tech_media_store, users_store
 
 logger = logging.getLogger(__name__)
+
+
+async def _scheduled_screens():
+    from app.services import data_collection, stock_screener
+
+    while True:
+        try:
+            await data_collection.durable_call(stock_screener.run_due)
+        except Exception as exc:
+            logger.warning("定时选股本轮失败 type=%s", type(exc).__name__)
+        await asyncio.sleep(300)
 
 
 @asynccontextmanager
@@ -76,6 +89,7 @@ async def lifespan(app: FastAPI):
     from app.storage import data_asset_manager
 
     scheduler_task: asyncio.Task | None = None
+    screens_task = None
     startup_check_task: asyncio.Task | None = None
     company_updates_task: asyncio.Task | None = None
     comments_worker_task = asyncio.create_task(xueqiu_comments_service.worker_loop())
@@ -99,6 +113,7 @@ async def lifespan(app: FastAPI):
         local_autopilot.reconcile_all(startup=True)
     data_asset_manager.refresh_catalog_from_disk()
     if settings.enable_scheduler:
+        screens_task = asyncio.create_task(_scheduled_screens(), name="stock-screener")
         # Data-center scheduling owns the calendar cadence when enabled.
         if not settings.enable_data_collection:
             calendar_scheduler_task = asyncio.create_task(event_calendar_service.scheduler_loop())
@@ -116,6 +131,7 @@ async def lifespan(app: FastAPI):
         # paid requests or parser threads. Preserve each service's wait policy.
         tasks = (
             (scheduler_task, None, None),
+            (screens_task, None, None),
             (startup_check_task, 3.0, "启动数据源检查取消超时，跳过等待以便服务快速退出"),
             (company_updates_task, 3.0, "公司资料更新取消超时，跳过等待以便服务快速退出"),
             (comments_worker_task, 3.0, "雪球评论任务取消超时，任务将在租约到期后恢复"),
@@ -177,7 +193,7 @@ app = FastAPI(
         {"name": "quant", "description": "量化交易：策略制定、模板化回测、绩效报告"},
         {"name": "research", "description": "本地研究实验室：数据快照、策略版本、实验与前向模拟"},
         {"name": "tracking", "description": "个人关注判断、证据时间线、今日变化与人工复盘"},
-        {"name": "decision-signals", "description": "决策信号生命周期与 1/3/5/10 日后验复盘"},
+        {"name": "decision-signals", "description": "决策信号生命周期与 5/10/20/60/120 日后验复盘"},
         {"name": "stock-picker-agents", "description": "可新增、编辑、启停和执行的用户自定义选股 Agent"},
         {"name": "xueqiu", "description": "雪球可选补充：公司信息、讨论摘要等（需 Cookie 或匿名 warm-up）"},
     ],
@@ -215,6 +231,7 @@ app.include_router(data_center.router)
 app.include_router(knowledge_cache.router)
 app.include_router(kline_learning.router)
 app.include_router(kline_replay.router)
+app.include_router(training.router)
 app.include_router(settings_llm.router)
 app.include_router(settings_integrations.router)
 app.include_router(stocks.router)
@@ -224,6 +241,7 @@ app.include_router(tracking.router)
 app.include_router(monitoring.router)
 app.include_router(decision_signals.router)
 app.include_router(stock_picker_agents.router)
+app.include_router(portfolio.router)
 app.include_router(quant.router)
 app.include_router(research.router)
 app.include_router(runtime.router)

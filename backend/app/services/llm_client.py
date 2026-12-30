@@ -293,16 +293,28 @@ def parse_json_response(raw: str) -> Any:
         if lines[0].strip().lower() not in {"```", "```json"}:
             raise ValueError("Unsupported JSON fence")
         content = "\n".join(lines[1:-1]).strip()
-    elif content.startswith("```"):
-        parts = content.split("```")
-        content = parts[1] if len(parts) > 1 else content
-        if content.lower().startswith("json"):
-            content = content[4:].lstrip()
 
     def reject_constant(value: str):
         raise ValueError("Non-finite JSON number")
 
     return json.loads(content, parse_constant=reject_constant)
+
+
+def parse_array_response(raw: str) -> Any:
+    """Recover only a complete single JSON object missing its outer array terminator."""
+    try:
+        return parse_json_response(raw)
+    except json.JSONDecodeError as exc:
+        content = raw.strip()
+        if not (content.startswith("[") and content[1:].lstrip().startswith("{")
+                and content.endswith("}") and exc.pos == len(content)):
+            raise
+        # Decode the entire interior independently. A partial object, another
+        # element, trailing prose or missing value must still fail validation.
+        item = parse_json_response(content[1:])
+        if not isinstance(item, dict):
+            raise
+        return [item]
 
 
 def chat_completion_json_array(
@@ -319,6 +331,6 @@ def chat_completion_json_array(
     if err or not raw:
         return None, safe_error(err or "LLM 返回空内容")
     try:
-        return parse_json_response(raw), None
+        return parse_array_response(raw), None
     except (ValueError, TypeError, json.JSONDecodeError):
         return None, "LLM 未返回合法 JSON"

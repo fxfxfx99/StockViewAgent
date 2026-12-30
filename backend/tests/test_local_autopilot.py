@@ -55,12 +55,12 @@ def configured(user_id=USER):
         "api_key": "private-key-never-return", "api_base": "https://api.openai.com/v1", "model": "test-model"}})
 
 
-def test_first_boot_seeds_five_and_queues_no_paid_work():
+def test_first_boot_waits_for_watchlist_and_queues_no_paid_work():
     result = auto.reconcile(USER, now=NOW)
-    assert result["watchlist"]["symbols"] == list(auto.DEFAULT_SYMBOLS)
-    assert result["watchlist"]["seeded"] is True
-    assert result["phase"] == "waiting_llm"
-    assert {job["kind"] for job in result["queued_jobs"]} == {"collect", "github", "source_maintenance", "watch_review"}
+    assert result["watchlist"]["symbols"] == []
+    assert result["watchlist"]["seeded"] is False
+    assert result["phase"] == "waiting_watchlist"
+    assert {job["kind"] for job in result["queued_jobs"]} == {"github", "source_maintenance", "watch_review"}
     assert store.budget_status(USER)["used"] == {"calls": 0, "tokens": 0, "candidates": 0}
     again = auto.reconcile(USER, now=NOW)
     assert {job["id"] for job in again["queued_jobs"]} == {job["id"] for job in result["queued_jobs"]}
@@ -88,6 +88,7 @@ def test_corrupt_watchlist_is_reported_without_overwriting():
 
 
 def test_research_and_paper_wait_for_collection_then_use_exact_snapshot():
+    list_file(symbols=["000001.SZ", "600036.SS"])
     configured()
     before = auto.reconcile(USER, now=NOW)
     assert before["jobs"]["research"] is None and before["jobs"]["paper"] is None
@@ -103,6 +104,7 @@ def test_research_and_paper_wait_for_collection_then_use_exact_snapshot():
 
 
 def test_partial_pool_only_allows_paper_maintenance():
+    list_file(symbols=["000001.SZ", "600036.SS"])
     configured()
     auto.reconcile(USER, now=NOW)
     complete_collection(missing=True)
@@ -112,6 +114,7 @@ def test_partial_pool_only_allows_paper_maintenance():
 
 
 def test_credentials_and_snapshots_are_scoped_even_with_other_ambient_user():
+    list_file(symbols=["000001.SZ", "600036.SS"])
     configured(USER)
     token = current_user_id.set(USER)
     try:
@@ -131,6 +134,7 @@ def test_credentials_and_snapshots_are_scoped_even_with_other_ambient_user():
 
 
 def test_paused_candidates_keep_data_and_source_maintenance():
+    list_file(symbols=["000001.SZ", "600036.SS"])
     configured()
     store.update_config(USER, {"paused": True})
     result = auto.reconcile(USER, now=NOW)
@@ -152,6 +156,7 @@ def test_disabled_worker_does_not_initialize_or_queue(monkeypatch):
 
 
 def test_failed_tasks_cool_down_and_retry_without_deleting_evidence():
+    list_file(symbols=["000001.SZ", "600036.SS"])
     first = auto.reconcile(USER, now=NOW)["jobs"]["collect"]
     for _ in range(3):
         job = store.claim_job("test-worker", user_id=USER, kinds=["collect"])
@@ -159,7 +164,8 @@ def test_failed_tasks_cool_down_and_retry_without_deleting_evidence():
         store.fail_job(USER, job["id"], job["lease_token"], "temporary provider failure", retry_delay=0)
     failed = store.get_job(USER, first["id"])
     # Keep the same logical cycle while advancing cooldown deterministically.
-    logical = f"collect:{NOW.date().isoformat()}:close:{store.content_hash(sorted(auto.DEFAULT_SYMBOLS))[:16]}"
+    failed_symbols = failed["payload"]["symbols"]
+    logical = f"collect:{NOW.date().isoformat()}:close:{store.content_hash(sorted(failed_symbols))[:16]}"
     same = auto._ensure_job(USER, "collect", failed["payload"], logical, failed["updated_at"] + 10)
     assert same["id"] == failed["id"]
     retry = auto._ensure_job(USER, "collect", failed["payload"], logical, failed["updated_at"] + 3601)
@@ -170,6 +176,7 @@ def test_failed_tasks_cool_down_and_retry_without_deleting_evidence():
 
 @pytest.mark.parametrize("endpoint", ["/api/settings/llm", "/api/settings/integrations"])
 def test_saving_llm_activates_without_restart_or_paid_probe(endpoint):
+    list_file(symbols=["000001.SZ", "600036.SS"])
     auto.reconcile(USER)
     complete_collection()
     app = FastAPI()
@@ -199,6 +206,7 @@ def test_setup_ready_needs_only_llm_with_public_market_fallback():
 
 @pytest.mark.anyio
 async def test_clearing_pool_after_queue_prevents_stale_automatic_generation(monkeypatch):
+    list_file(symbols=["000001.SZ", "600036.SS"])
     from app import research_worker
     from app.services import research_service
     configured()
@@ -246,6 +254,7 @@ def test_autopilot_routes_require_auth_on_authenticated_deployments(monkeypatch)
 
 
 def test_zero_weekly_budget_never_queues_candidate_generation():
+    list_file(symbols=["000001.SZ", "600036.SS"])
     configured()
     store.update_config(USER, {"weekly_candidates": 0})
     auto.reconcile(USER, now=NOW)

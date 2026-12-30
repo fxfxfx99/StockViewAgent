@@ -3,9 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import {
   Alert, App as AntApp, Badge, Button, Card, Checkbox, DatePicker, Descriptions, Drawer,
-  Empty, Form, Input, InputNumber, Layout, Select, Space, Spin, Switch, Table, Tag, Typography,
+  Form, Input, InputNumber, Layout, Select, Space, Spin, Switch, Table, Tag, Typography,
 } from "antd";
-import CalendarOutlined from "@ant-design/icons/es/icons/CalendarOutlined";
 import LeftOutlined from "@ant-design/icons/es/icons/LeftOutlined";
 import RightOutlined from "@ant-design/icons/es/icons/RightOutlined";
 import ReloadOutlined from "@ant-design/icons/es/icons/ReloadOutlined";
@@ -36,7 +35,7 @@ const eventClock = (event, includeDate = false) => event.all_day
 
 function SourceLink({ url, children }) {
   const safe = safeUrl(url);
-  return safe ? <a href={safe} target="_blank" rel="noopener noreferrer">{children} <LinkOutlined aria-hidden="true" /></a> : <span>{children}</span>;
+  return safe ? <a href={safe} target="_blank" rel="noopener noreferrer"><span>{children}</span> <LinkOutlined aria-hidden="true" /></a> : <span>{children}</span>;
 }
 
 function EventStatus({ event, now }) {
@@ -68,10 +67,10 @@ function CalendarEventDetail({ event, userId, onClose, now }) {
       </div>
       <EventValues event={current} />
       {current.description ? <Paragraph className="event-description">{current.description}</Paragraph> : null}
-      <Descriptions bordered column={1} size="small" items={[
+      <Descriptions column={1} size="small" items={[
         { key: "category", label: "事件类别", children: labelFor(CATEGORIES, current.category) },
         { key: "currency", label: "关联货币", children: current.currency || "—" },
-        { key: "source", label: "发布来源", children: <SourceLink url={current.source_url}>{current.source || "官方来源"}</SourceLink> },
+        { key: "source", label: "发布来源", children: <SourceLink url={current.source_url}>{current.source || "来源待确认"}</SourceLink> },
         { key: "timezone", label: "来源时区", children: current.timezone || "—" },
         { key: "observed", label: "采集时间", children: `${calendarTime(current.observed_at, { includeDate: true })}（北京时间）` },
         { key: "reference", label: "引用编号", children: <Text code className="event-evidence-id">{`event:${current.id}${current.revision_id ? `:${current.revision_id}` : ""}`}</Text> },
@@ -96,10 +95,9 @@ function AgentConfigForm({ config, onSave, pending }) {
   const [form] = Form.useForm();
   const enabled = Form.useWatch("enabled", form);
   return <Form form={form} layout="vertical" initialValues={config} onFinish={onSave} className="calendar-config-form">
-    <Paragraph className="calendar-caption">设置当前账户各项分析使用的经济事件。</Paragraph>
     <Form.Item name="enabled" label="启用经济事件检索" valuePropName="checked"><Switch /></Form.Item>
     <fieldset disabled={enabled === false} className="calendar-config-fields">
-      <Form.Item label="用于哪些分析" className="calendar-agent-toggles">
+      <Form.Item label="适用范围" className="calendar-agent-toggles">
         <Form.Item name={["agents", "news"]} valuePropName="checked" noStyle><Checkbox disabled={enabled === false}>新闻解读</Checkbox></Form.Item>
         <Form.Item name={["agents", "research"]} valuePropName="checked" noStyle><Checkbox disabled={enabled === false}>量化研究</Checkbox></Form.Item>
         <Form.Item name={["agents", "strategies"]} valuePropName="checked" noStyle><Checkbox disabled={enabled === false}>多策略研判</Checkbox></Form.Item>
@@ -178,18 +176,12 @@ export default function EconomicCalendar() {
     <Layout.Content className="calendar-content">
       <div className="calendar-heading">
         <div><Title level={1}>全球经济日历</Title>
-          <Space wrap size={[12, 6]}><Text className="calendar-caption">北京时间</Text><Badge status={config.data?.enabled ? "processing" : "default"} text={config.data ? `事件检索${config.data.enabled ? "已启用" : "已关闭"}` : "读取配置中"} /></Space>
+          <Space wrap size={[12, 6]}><Text className="calendar-caption">北京时间</Text><Badge status={config.data?.enabled ? "success" : "default"} text={config.data ? `事件检索${config.data.enabled ? "已启用" : "已关闭"}` : config.isError ? "检索状态未知" : "读取配置中"} /></Space>
         </div>
         <div className="calendar-heading-actions"><Button icon={<SettingOutlined />} onClick={() => setConfigOpen(true)}>事件检索设置</Button><Button icon={<ReloadOutlined />} loading={refresh.isPending} onClick={() => refresh.mutate()}>刷新事件</Button></div>
       </div>
       {calendar.isError ? <Alert className="calendar-banner" type="error" showIcon message={api.getApiErrorMessage(calendar.error)} action={<Button size="small" onClick={() => calendar.refetch()}>重试</Button>} /> : null}
       {config.isError ? <Alert className="calendar-banner" type="warning" showIcon message="事件检索配置读取失败" description={api.getApiErrorMessage(config.error)} action={<Button size="small" onClick={() => config.refetch()}>重试</Button>} /> : null}
-      <div className="calendar-summary-band">
-        <div><span>本月匹配事件</span><strong>{calendar.isLoading ? "—" : monthEvents.length}</strong></div>
-        <div><span>重大事件</span><strong>{calendar.isLoading ? "—" : monthEvents.filter((event) => event.importance === 3).length}</strong></div>
-        <div><span>计划事件（含待核验）</span><strong>{calendar.isLoading ? "—" : monthEvents.filter((event) => event.status === "scheduled").length}</strong></div>
-        <div><span>采集来源</span><strong>{healthySources}<small> / {sources.length} 正常</small></strong></div>
-      </div>
       <div className="calendar-filters" aria-label="事件筛选">
         <label><span>地区</span><Select aria-label="地区筛选" placeholder="全部地区" options={REGIONS} value={region} onChange={setRegion} allowClear /></label>
         <label><span>重要性</span><Select aria-label="重要性筛选" options={IMPORTANCE_OPTIONS} value={importance} onChange={setImportance} /></label>
@@ -197,8 +189,15 @@ export default function EconomicCalendar() {
         <label><span>状态</span><Select aria-label="状态筛选" value={status} onChange={setStatus} options={[{ value: "all", label: "全部状态" }, ...Object.entries(EVENT_STATUSES).map(([value, item]) => ({ value, label: value === "scheduled" ? "计划事件（含待核验）" : item.label }))]} /></label>
         <label className="calendar-search"><span>搜索事件</span><Input.Search placeholder="事件名称或关键词" aria-label="搜索经济事件" allowClear onSearch={(value) => setSearch(value.trim())} enterButton /></label>
       </div>
+      {calendar.data?.items ? <div className="calendar-summary-band">
+        {monthEvents.length ? <>
+        <span>本月匹配 <strong>{monthEvents.length}</strong> 项</span>
+        <span>重大 <strong>{monthEvents.filter((event) => event.importance === 3).length}</strong> 项</span>
+        <span>计划（含待核验）<strong>{monthEvents.filter((event) => event.status === "scheduled").length}</strong> 项</span>
+        </> : <span>本月无匹配事件，请调整筛选或切换月份。</span>}
+      </div> : null}
       <div className="calendar-main-grid">
-        <Card className="calendar-card calendar-month" title={<Space><CalendarOutlined /><span>{month.replace("-", " 年 ")} 月</span></Space>} extra={<Space size={4}>
+        <Card className={`calendar-card calendar-month${grouped.size ? "" : " is-empty"}`} title="月历" extra={<Space size={4}>
           <Button type="text" icon={<LeftOutlined />} aria-label="上个月" onClick={() => chooseMonth(dayjs(`${month}-01`).subtract(1, "month"))} />
           <DatePicker picker="month" value={dayjs(`${month}-01`)} onChange={chooseMonth} allowClear={false} aria-label="选择月份" format="YYYY-MM" inputReadOnly />
           <Button type="text" icon={<RightOutlined />} aria-label="下个月" onClick={() => chooseMonth(dayjs(`${month}-01`).add(1, "month"))} />
@@ -222,24 +221,27 @@ export default function EconomicCalendar() {
               })}
             </div>
           </Spin>
-          <div className="calendar-month-note"><span><i />重大事件</span></div>
+          {monthEvents.some((event) => event.importance === 3) && <div className="calendar-month-note"><span><i />重大事件</span></div>}
         </Card>
-        <Card className="calendar-card calendar-agenda" title={`${selectedDate.replaceAll("-", "/")} 议程`} extra={<Text type="secondary">{selectedEvents.length} 项</Text>}>
+        <Card className="calendar-card calendar-agenda" title={`${selectedDate.replaceAll("-", "/")} 议程`} extra={selectedEvents.length ? <Text type="secondary">{selectedEvents.length} 项</Text> : null}>
           {calendar.isLoading ? <div className="calendar-loading"><Spin /></div> : selectedEvents.length ? <div className="calendar-agenda-list">{selectedEvents.map((event) => <article className="calendar-event" key={event.id}>
             <div className="calendar-event-meta"><span>{eventClock(event)}</span><EventStatus event={event} now={now} /></div>
             <button type="button" className="calendar-event-title" onClick={() => setSelectedEvent(event)}>{event.title}</button>
             <Space wrap size={[4, 4]}><Tag>{labelFor(REGIONS, event.region)}</Tag><Tag>{labelFor(CATEGORIES, event.category)}</Tag><Tag color={event.importance === 3 ? "orange" : "default"}>{importanceLabel(event.importance)}</Tag></Space>
             <EventValues event={event} />
             <div className="calendar-event-source"><span>{event.source || "来源待确认"}</span><Button type="link" size="small" onClick={() => setSelectedEvent(event)}>查看详情</Button></div>
-          </article>)}</div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当日暂无匹配事件" />}
+          </article>)}</div> : <p className="calendar-caption calendar-empty">{calendar.isError ? "议程读取失败，请重试。" : monthEvents.length ? "当天无匹配事件，请更换日期。" : "当天暂无事件。"}</p>}
         </Card>
       </div>
-      <Card className="calendar-card calendar-sources" title="来源与采集状态" extra={<Text className="calendar-caption">最近更新：{calendarTime(calendar.data?.updated_at, { includeDate: true })}</Text>}>
+      <Card className="calendar-card calendar-sources" title={<>采集来源 {sources.length ? <Text className="calendar-caption">{healthySources} / {sources.length} 正常</Text> : null}</>} extra={calendar.data?.updated_at ? <Text className="calendar-caption">更新于 {calendarTime(calendar.data.updated_at, { includeDate: true })}</Text> : null}>
         {sources.length ? <div className="calendar-source-grid">{sources.map((source) => { const info = sourceStatusInfo(source); return <div className="calendar-source" key={source.id}>
           <div className="calendar-source-heading"><SourceLink url={source.url}>{source.name || source.id}</SourceLink><Badge status={info.status} text={info.label} /></div>
-          <div className="calendar-caption">{source.event_count ?? 0} 项事件 · 最近成功 {calendarTime(source.last_success_at, { includeDate: true })}</div>
+          {(source.last_success_at || source.event_count > 0) && <div className="calendar-caption">{[
+            source.event_count != null && `${source.event_count} 项事件`,
+            source.last_success_at && `最近成功 ${calendarTime(source.last_success_at, { includeDate: true })}`,
+          ].filter(Boolean).join(" · ")}</div>}
           {source.error ? <Text type="warning" className="calendar-source-error">{source.error}</Text> : null}
-        </div>; })}</div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={calendar.isLoading ? "正在读取来源状态" : "暂无记录，点击“刷新事件”采集"} />}
+        </div>; })}</div> : <span className="calendar-caption">{calendar.isLoading ? "正在读取来源状态" : calendar.isError ? "来源状态不可用" : "暂无记录，请刷新事件。"}</span>}
       </Card>
     </Layout.Content>
     <CalendarEventDetail event={selectedEvent} now={now} userId={user?.id} onClose={() => setSelectedEvent(null)} />

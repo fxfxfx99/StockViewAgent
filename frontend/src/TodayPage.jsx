@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
-import { Alert, App as AntApp, Badge, Button, Card, Collapse, Drawer, Empty, Form, Input, Layout, Radio, Segmented, Space, Spin, Tag, Typography } from "antd";
-import CheckOutlined from "@ant-design/icons/es/icons/CheckOutlined";
+import { Alert, App as AntApp, Badge, Button, Card, Collapse, Drawer, Form, Input, Layout, Radio, Segmented, Space, Spin, Tag, Typography } from "antd";
 import PlusOutlined from "@ant-design/icons/es/icons/PlusOutlined";
 import ReloadOutlined from "@ant-design/icons/es/icons/ReloadOutlined";
+import DailyBrief from "./DailyBrief.jsx";
+import SignalScorecard from "./SignalScorecard.jsx";
 import AppToolbar from "./AppToolbar.jsx";
 import { ConfigConsoleButton } from "./ConfigConsole.jsx";
 import { useAuth } from "./AuthContext.jsx";
@@ -23,7 +24,7 @@ function ExistingAnalysis({ analysis }) {
   const groups = [["事实", analysis.facts], ["推断", analysis.inferences], ["反向证据", analysis.counter_evidence || analysis.counter_arguments], ["后续观察", analysis.watch_points], ["失效条件", analysis.invalidation_conditions]]
     .map(([label, values]) => [label, (Array.isArray(values) ? values : []).map((item) => typeof item === "string" ? item : item?.text || item?.reason || "").filter(Boolean)])
     .filter(([, values]) => values.length);
-  return <Collapse size="small" className="tracking-change-evidence" items={[{ key: "analysis", label: "已归档解读", children: <div>
+  return <Collapse ghost size="small" className="tracking-change-evidence" items={[{ key: "analysis", label: "已归档解读", children: <div>
     {analysis.content_changed ? <Alert className="tracking-banner" type="warning" showIcon message="正文已修订，此解读基于旧版。" /> : null}
     {analysis.reasoning ? <Paragraph className="tracking-preserve">{analysis.reasoning}</Paragraph> : null}
     {groups.map(([label, values]) => <div className="tracking-analysis-group" key={label}><Text strong>{label}</Text><ul>{values.map((text, index) => <li key={index}>{text}</li>)}</ul></div>)}
@@ -39,11 +40,11 @@ function ChangeCard({ change, thesisNames, onOpenThesis, onFeedback, pending }) 
     <h3>{change.title}</h3>
     <Paragraph className="tracking-change-summary">{change.summary}</Paragraph>
     {linkedIds.length ? <div className="tracking-related"><Text type="secondary">对应判断</Text>{linkedIds.map((id) => <Button key={id} type="link" size="small" onClick={() => onOpenThesis(id)} title={thesisNames.get(id) || "查看原判断"}>{thesisNames.get(id) || "查看原判断"}</Button>)}</div> : null}
-    {change.evidence_ref || change.previous_evidence_ref ? <Collapse size="small" className="tracking-change-evidence" items={[{ key: "evidence", label: change.previous_evidence_ref ? "证据对照" : "变化证据", children: <div className="tracking-evidence-list">{change.previous_evidence_ref ? <EvidenceCard evidence={change.previous_evidence_ref} label="此前证据" /> : null}<EvidenceCard evidence={change.evidence_ref} label={change.previous_evidence_ref ? "本次证据" : undefined} /></div> }]} /> : null}
+    {change.evidence_ref || change.previous_evidence_ref ? <Collapse ghost size="small" className="tracking-change-evidence" items={[{ key: "evidence", label: change.previous_evidence_ref ? "证据对照" : "变化证据", children: <div className="tracking-evidence-list">{change.previous_evidence_ref ? <EvidenceCard evidence={change.previous_evidence_ref} label="此前证据" /> : null}<EvidenceCard evidence={change.evidence_ref} label={change.previous_evidence_ref ? "本次证据" : undefined} /></div> }]} /> : null}
     <ExistingAnalysis analysis={change.analysis} />
     <div className="tracking-change-actions">
-      <Button type="text" size="small" icon={change.is_read ? <CheckOutlined /> : undefined} disabled={pending} onClick={() => onFeedback(change.id, { is_read: !change.is_read })}>{change.is_read ? "标为未读" : "标为已读"}</Button>
-      <div className="tracking-feedback"><Button size="small" type={change.feedback === "useful" ? "primary" : "text"} aria-pressed={change.feedback === "useful"} disabled={pending} onClick={() => onFeedback(change.id, { feedback: change.feedback === "useful" ? null : "useful" })}>有用</Button><Button size="small" type={change.feedback === "irrelevant" ? "primary" : "text"} aria-pressed={change.feedback === "irrelevant"} disabled={pending} onClick={() => onFeedback(change.id, { feedback: change.feedback === "irrelevant" ? null : "irrelevant" })}>无关</Button></div>
+      <Button type="text" size="small" disabled={pending} onClick={() => onFeedback(change.id, { is_read: !change.is_read })}>{change.is_read ? "标为未读" : "标为已读"}</Button>
+      <div className="tracking-feedback"><Button size="small" type="text" aria-pressed={change.feedback === "useful"} disabled={pending} onClick={() => onFeedback(change.id, { feedback: change.feedback === "useful" ? null : "useful" })}>有用</Button><Button size="small" type="text" aria-pressed={change.feedback === "irrelevant"} disabled={pending} onClick={() => onFeedback(change.id, { feedback: change.feedback === "irrelevant" ? null : "irrelevant" })}>无关</Button></div>
     </div>
   </article>;
 }
@@ -51,14 +52,14 @@ function ChangeCard({ change, thesisNames, onOpenThesis, onFeedback, pending }) 
 function ScanStatus({ status }) {
   const notices = trackingStatusNotices(status);
   return <>
-    {notices.length ? <Alert type={notices.some((notice) => notice.type === "warning") ? "warning" : "info"} showIcon className="tracking-status-banner" message="更新状态" description={<ul className="tracking-status-lines">{notices.map((notice) => <li key={notice.key}><strong>{notice.title}</strong> · {notice.text}</li>)}</ul>} /> : null}
+    {notices.length ? <Alert type={notices.some((notice) => notice.type === "warning") ? "warning" : "info"} showIcon className="tracking-status-banner" message={<ul className="tracking-status-lines">{notices.map((notice) => <li key={notice.key}><strong>{notice.title}</strong>{notice.text ? ` · ${notice.text}` : null}</li>)}</ul>} /> : null}
     <details className="tracking-scan-details">
       <summary>数据覆盖<span>{status?.last_scanned_at ? `最近检查 ${trackingTime(status.last_scanned_at)}` : "尚未检查"}</span></summary>
       <div className="tracking-source-status">{[["news", "新闻"], ["calendar", "日历"]].map(([key, name]) => {
         const source = status?.[key];
-        return <div key={key}><Text strong>{name}</Text><span>扫描截止：{trackingTime(source?.cutoff_at)}</span><span>最近采集：{trackingTime(source?.last_ingested_at)}</span>{source?.message && source.status !== "current" && !notices.some((notice) => notice.key === key || notice.key === `${key}-pending`) ? <Paragraph className="tracking-caption">{source.message}</Paragraph> : null}</div>;
+        return <div key={key}><Text strong>{name}</Text><span>扫描截止 {trackingTime(source?.cutoff_at)}</span><span>最近采集 {trackingTime(source?.last_ingested_at)}</span>{source?.message && source.status !== "current" && !notices.some((notice) => notice.key === key || notice.key === `${key}-pending`) ? <Paragraph className="tracking-caption">{source.message}</Paragraph> : null}</div>;
       })}</div>
-      <Paragraph className="tracking-caption">覆盖本地已归档新闻及手动关联的经济事件。</Paragraph>
+      <Paragraph className="tracking-caption">范围为已归档新闻与手动关联的经济事件。</Paragraph>
     </details>
   </>;
 }
@@ -90,7 +91,6 @@ function ReviewForm({ thesis, onSaved, onCancel, onReload }) {
   const conflict = save.error?.response?.status === 409;
   return <section className="tracking-review-form" aria-label="复盘关注判断">
     <Title level={4}>记录复盘</Title>
-    <Paragraph type="secondary" className="tracking-caption">保存时一并记录当前判断版本。</Paragraph>
     {save.isError ? <Alert className="tracking-banner" type="warning" showIcon message={trackingError(save.error)} action={conflict ? <Button size="small" loading={reloading} onClick={reload}>载入最新记录</Button> : null} /> : null}
     {reloadError ? <Alert className="tracking-banner" type="error" message={reloadError} /> : null}
     {latestLoaded ? <Alert className="tracking-banner" type="info" showIcon message="已载入最新判断，请核对后提交。" /> : null}
@@ -110,7 +110,7 @@ function ThesisTimeline({ items }) {
   return <ol className="tracking-timeline">{[...items].reverse().map((item) => {
     const review = item.payload?.review;
     const snapshot = item.payload?.thesis;
-    return <li key={item.id}><div className="tracking-between"><Text strong>{review ? REVIEW_LABELS[review.action] || "完成复盘" : item.kind === "created" ? "保存原始判断" : "修订判断 / 关联证据"}</Text><time>{trackingTime(item.created_at)}</time></div>{review ? <><Tag>{ASSESSMENT_LABELS[review.evidence_assessment] || "待核对"}</Tag><Paragraph className="tracking-preserve">{review.reason}</Paragraph></> : null}{snapshot ? <Collapse size="small" items={[{ key: "version", label: `判断与证据 · 版本 ${item.revision ?? snapshot.revision ?? "—"}`, children: <><ThesisSummary thesis={snapshot} /><EvidenceList evidence={snapshot.evidence_refs} /></> }]} /> : null}</li>;
+    return <li key={item.id}><div className="tracking-between"><Text strong>{review ? REVIEW_LABELS[review.action] || "完成复盘" : item.kind === "created" ? "保存原始判断" : "修订判断 / 关联证据"}</Text><time>{trackingTime(item.created_at)}</time></div>{review ? <><Tag>{ASSESSMENT_LABELS[review.evidence_assessment] || "待核对"}</Tag><Paragraph className="tracking-preserve">{review.reason}</Paragraph></> : null}{snapshot ? <Collapse ghost size="small" items={[{ key: "version", label: `判断与证据 · 版本 ${item.revision ?? snapshot.revision ?? "—"}`, children: <><ThesisSummary thesis={snapshot} /><EvidenceList evidence={snapshot.evidence_refs} /></> }]} /> : null}</li>;
   })}</ol>;
 }
 
@@ -176,6 +176,7 @@ function TodayWorkspace() {
   const parts = partitionChanges(allChanges, filter);
   const unread = allChanges.filter((change) => !change.is_read && !change.resolved && change.feedback !== "irrelevant").length;
   const due = activeTheses.filter((thesis) => thesis.review_at && thesis.review_at <= shanghaiDateKey()).length;
+  const noTheses = !theses.isError && !allTheses.length;
   const openThesis = (id) => setSearchParams((previous) => { const next = new URLSearchParams(previous); if (id) next.set("thesis", id); else next.delete("thesis"); return next; });
   const recordFeedback = (id, patch) => feedback.mutate({ id, patch });
   const pendingId = feedback.isPending ? feedback.variables?.id : null;
@@ -185,23 +186,30 @@ function TodayWorkspace() {
     <AppToolbar active="today" user={user} authRequired={authRequired} onLogout={logout} settingsAction={<ConfigConsoleButton isAdmin={user?.role === "admin"} />} />
     <Layout.Content className="tracking-content">
       <header className="tracking-heading"><div className="tracking-heading-title"><Title level={1}>今日变化</Title><span className="tracking-date">{shanghaiDateKey().replaceAll("-", ".")} · 北京时间</span></div><div className="tracking-heading-actions"><Button icon={<ReloadOutlined />} loading={scan.isPending} onClick={() => scan.mutate()}>检查本地变化</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setComposerOpen(true)}>新建关注判断</Button></div></header>
-      <section className="tracking-summary-band" aria-label="跟踪概况"><div><span>待处理变化</span><strong>{changes.isPending ? "—" : unread}</strong></div><div><span>正在关注</span><strong>{theses.isPending ? "—" : activeTheses.length}</strong></div><div><span>到期复盘</span><strong>{theses.isPending ? "—" : due}</strong></div></section>
-      <ScanStatus status={typeof changes.data?.status === "object" ? changes.data.status : changes.data} />
+      <section className="tracking-summary-band" aria-label="跟踪概况"><div><span>待处理变化</span><strong>{changes.data?.items ? unread : "—"}</strong></div><div><span>正在关注</span><strong>{theses.data?.items ? activeTheses.length : "—"}</strong></div><div><span>到期复盘</span><strong>{theses.data?.items ? due : "—"}</strong></div></section>
+      <DailyBrief userKey={uid} openThesis={openThesis} />
+      {changes.data ? <ScanStatus status={typeof changes.data.status === "object" ? changes.data.status : changes.data} /> : null}
       {changes.isError ? <Alert className="tracking-banner" type="warning" showIcon message="变化列表更新失败" description={changes.data ? "显示上次读取的记录。" : api.getApiErrorMessage(changes.error)} action={<Button onClick={() => changes.refetch()}>重试</Button>} /> : null}
-      <div className="tracking-main-grid">
+      <div className={`tracking-main-grid${noTheses && !theses.isPending ? " is-empty" : ""}`}>
         <section className="tracking-feed" aria-label="变化清单">
-          <div className="tracking-section-heading"><Title level={2}>变化清单</Title><Segmented aria-label="变化范围" value={filter} onChange={setFilter} options={[{ label: "待处理", value: "unread" }, { label: "全部", value: "all" }]} /></div>
+          <div className="tracking-section-heading"><Title level={2}>变化清单</Title>{allChanges.length ? <Segmented aria-label="变化范围" value={filter} onChange={setFilter} options={[{ label: "待处理", value: "unread" }, { label: "全部", value: "all" }]} /> : null}</div>
           {changes.isPending ? <div className="tracking-loading"><Spin aria-label="读取变化清单" /></div> : parts.total ? <>
             {parts.first.map(renderChange)}
             {parts.rest.length ? <details className="tracking-more"><summary>展开其余 {parts.rest.length} 条变化</summary><div>{parts.rest.map(renderChange)}</div></details> : null}
             {parts.supplements.length ? <details className="tracking-more tracking-supplements"><summary>来源补充 · {parts.supplements.length} 条</summary><div>{parts.supplements.map(renderChange)}</div></details> : null}
-          </> : !changes.isError ? <div className="tracking-empty"><div className="tracking-empty-icon"><CheckOutlined /></div><h3>{filter === "unread" && allChanges.length ? "暂无待处理变化" : "暂无新变化"}</h3><p>{activeTheses.length ? "打开关注判断可记录复盘。" : "创建判断后，变化与复盘提醒会出现在这里。"}</p>{!activeTheses.length ? <Button onClick={() => setComposerOpen(true)}>新建关注判断</Button> : <Button onClick={() => scan.mutate()} loading={scan.isPending}>检查本地变化</Button>}</div> : null}
+          </> : !changes.isError ? <div className="tracking-empty">
+            <h3>{filter === "unread" && allChanges.length ? "暂无待处理变化" : "暂无新变化"}</h3>
+            {filter === "unread" && allChanges.length ? <Button onClick={() => setFilter("all")}>查看全部变化</Button> : <Link to="/">管理自选股</Link>}
+          </div> : null}
         </section>
-        <aside className="tracking-judgments" aria-label="关注判断"><Card title="关注判断" className="tracking-card" extra={<Button type="text" size="small" onClick={() => setThesisFilter(thesisFilter === "all" ? "active" : "all")}>{thesisFilter === "all" ? "仅看关注中" : "包含已关闭"}</Button>}>
+        {!noTheses || theses.isPending ? <aside className="tracking-judgments" aria-label="关注判断"><Card title="关注判断" className="tracking-card" extra={allTheses.length ? <Button type="text" size="small" onClick={() => setThesisFilter(thesisFilter === "all" ? "active" : "all")}>{thesisFilter === "all" ? "仅看关注中" : "包含已关闭"}</Button> : null}>
           {theses.isError ? <Alert type="warning" message="判断读取失败" action={<Button size="small" onClick={() => theses.refetch()}>重试</Button>} /> : null}
-          {theses.isPending ? <div className="tracking-loading"><Spin /></div> : shownTheses.length ? <div className="tracking-thesis-list">{shownTheses.map((thesis) => <button type="button" className="tracking-thesis-row" key={thesis.id} onClick={() => openThesis(thesis.id)}><div className="tracking-between"><strong>{thesis.symbol}</strong>{thesis.status === "closed" ? <Tag>已关闭</Tag> : thesis.review_at <= shanghaiDateKey() ? <Tag color="orange">待复盘</Tag> : <Badge status="processing" text="关注中" />}</div><p>{thesis.reason}</p><span>复盘 {thesis.review_at || "—"} · 版本 {thesis.revision}</span></button>)}</div> : !theses.isError ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={thesisFilter === "all" ? "尚未保存判断" : "暂无关注中的判断"} /> : null}
-        </Card></aside>
+          {theses.isPending ? <div className="tracking-loading"><Spin /></div> : shownTheses.length ? <div className="tracking-thesis-list">{shownTheses.map((thesis) => <button type="button" className="tracking-thesis-row" key={thesis.id} onClick={() => openThesis(thesis.id)}><div className="tracking-between"><strong>{thesis.symbol}</strong>{thesis.status === "closed" ? <Tag>已关闭</Tag> : thesis.review_at && thesis.review_at <= shanghaiDateKey() ? <Tag color="orange">待复盘</Tag> : <Badge status="success" text="关注中" />}</div><p>{thesis.reason}</p><span>复盘 {thesis.review_at || "—"} · 版本 {thesis.revision}</span></button>)}</div> : !theses.isError ? <div className="tracking-sidebar-note">
+            暂无关注中的判断
+          </div> : null}
+        </Card></aside> : null}
       </div>
+      <SignalScorecard />
     </Layout.Content>
     {composerOpen ? <ThesisComposer onClose={() => setComposerOpen(false)} /> : null}
     {selectedId ? <ThesisDetail key={selectedId} id={selectedId} userId={uid} onClose={() => openThesis(null)} onOpenThesis={openThesis} onFeedback={recordFeedback} feedbackPendingId={pendingId} /> : null}

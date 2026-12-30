@@ -81,7 +81,7 @@ export function runtimeOverviewView(data) {
   return {
     calls, tokens, unknownTokenCalls, collected: runtimeCount(collection?.records_received), records,
     latest: records.length ? `${runtimeTime(records[0].time)} · ${records[0].title} · ${records[0].statusLabel}` : null,
-    facts: data ? [
+    facts: records.length || calls > 0 || collection?.requests > 0 || collection?.records_received > 0 ? [
       ["调用成功", llm?.success], ["调用失败", llm?.failed], ["调用待完成", llm?.pending],
       ["调用取消", llm?.cancelled],
       ["采集批次", collection?.requests], ["新增 / 修订", collection?.records_added],

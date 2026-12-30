@@ -21,13 +21,18 @@ from app.storage import data_collection_store as store
 logger = logging.getLogger(__name__)
 _SYMBOL = re.compile(r"^\d{6}\.(?:SS|SZ|BJ)$")
 _MAX_JOBS_PER_CYCLE = 8
-_STOCK_SOURCES = {"public_kline", "public_company", "public_capital_flow"}
+_TRAINING_SOURCES = {"training_daily", "training_5m"}
+_STOCK_SOURCES = {"public_kline", "public_company", "public_capital_flow"} | _TRAINING_SOURCES
 _current_job = ContextVar("public_collection_job", default=None)
 _BUILTINS = (
     {"id": "public_market", "name": "全球大盘指数与主要期货", "category": "market", "url": "https://web.ifzq.gtimg.cn/", "interval_minutes": 60,
      "description": "A 股宽基与科创板、美股主要市场和指数、黄金及原油等期货公开日线；无需自选股，后台增量归档与预热行情。"},
     {"id": "public_kline", "name": "A股日线行情", "category": "market", "url": "https://web.ifzq.gtimg.cn/", "interval_minutes": 360,
      "description": "腾讯公开前复权日线。"},
+    {"id": "training_daily", "name": "盘感训练 · 日线", "category": "market", "url": "https://push2his.eastmoney.com/", "interval_minutes": 1440,
+     "description": "近 10 年不复权日线，自选与每日轮换 30 只 A 股。"},
+    {"id": "training_5m", "name": "盘感训练 · 5 分钟", "category": "market", "url": "https://push2his.eastmoney.com/", "interval_minutes": 1440,
+     "description": "近 2 年不复权 5 分钟行情，仅完整交易日用于训练。"},
     {"id": "public_news", "name": "财经新闻与公司资讯", "category": "news", "url": "https://kuaixun.eastmoney.com/", "interval_minutes": 120,
      "description": "公开快讯、RSS 与科技媒体归档。"},
     {"id": "public_company", "name": "公司简介与主营资料", "category": "company", "url": "https://emweb.securities.eastmoney.com/", "interval_minutes": 1440,
@@ -52,8 +57,9 @@ def default_config():
             "min_free_disk_mb": 1024, "max_concurrent_jobs": 1, "max_memory_mb": 768, "job_timeout_seconds": 240,
             "overseas_enabled": settings.overseas_news_enabled,
             "overseas_poll_interval_sec": max(60, min(3600, settings.overseas_news_poll_interval_sec)),
-            "sources": {row["id"]: {"enabled": True, "interval_minutes": row["interval_minutes"],
-                        "schedule_mode": "daily" if row["id"] in _STOCK_SOURCES else "interval", "daily_at": "17:30"}
+            "sources": {row["id"]: {"enabled": row["id"] not in _TRAINING_SOURCES, "interval_minutes": row["interval_minutes"],
+                        "schedule_mode": "daily" if row["id"] in _STOCK_SOURCES else "interval",
+                        "daily_at": "18:30" if row["id"] in _TRAINING_SOURCES else "17:30"}
                         for row in catalog()}}
 
 
@@ -160,6 +166,13 @@ def sources():
     return result
 
 
+def batch_size_for(source_id, config):
+    # A two-year 5-minute backfill requires several independent requests per
+    # instrument. Keep this bound on initial, resumed and manual batches alike.
+    limit = config["max_symbols_per_cycle"]
+    return min(limit, 2) if source_id == "training_5m" else limit
+
+
 def enqueue(source_ids=None, *, scheduled=False):
     rows = sources()
     known = {row["id"] for row in rows}
@@ -168,12 +181,17 @@ def enqueue(source_ids=None, *, scheduled=False):
     selected = set(source_ids) if source_ids is not None else {row["id"] for row in rows if row["enabled"]}
     now = time.time()
     jobs = []
-    pool = _symbol_pool()
+    shared_pool = _symbol_pool()
     for row in rows:
         if row["id"] not in selected:
             continue
-        if scheduled and (not row["enabled"] or (row["id"] in _STOCK_SOURCES and not pool and not row["pending_symbols"])
-                          or (row["next_run_at"] and datetime.fromisoformat(row["next_run_at"]).timestamp() > now)):
+        if scheduled and (not row["enabled"] or (row["next_run_at"] and datetime.fromisoformat(row["next_run_at"]).timestamp() > now)):
+            continue
+        pool = shared_pool
+        if row["id"] in _TRAINING_SOURCES and not row["pending_symbols"]:
+            from app.services import training_history
+            pool = training_history.pool(shared_pool)
+        elif scheduled and row["id"] in _STOCK_SOURCES and not pool and not row["pending_symbols"]:
             continue
         if row["id"] in _STOCK_SOURCES and (pool or row["pending_symbols"]):
             if len(pool) > 3000 and row.get("round_status") != "active":
@@ -184,7 +202,7 @@ def enqueue(source_ids=None, *, scheduled=False):
             window = f"{row['schedule_mode']}:{row['scheduled_for']}" if scheduled else "manual:" + uuid.uuid4().hex
             jobs.append(store.enqueue_round(row["id"], frozen, window_key=window,
                         scheduled_for=datetime.fromisoformat(row["scheduled_for"]).timestamp() if scheduled else now,
-                        scheduled=scheduled, batch_size=get_config()["max_symbols_per_cycle"], now=now))
+                        scheduled=scheduled, batch_size=batch_size_for(row["id"], get_config()), now=now))
         else:
             payload = {"scheduled": scheduled}
             if scheduled:
@@ -262,6 +280,9 @@ def _row(sid, symbol, identity, title, url, *, period=None, value=None, text="",
 
 async def collect_source(source_id):
     from app.services import public_data_sources
+    if source_id in _TRAINING_SOURCES:
+        from app.services import training_history
+        return await training_history.collect(source_id, _current_job.get())
     if source_id in {row["id"] for row in public_data_sources.SOURCE_CATALOG}:
         rows = await public_data_sources.fetch_source(source_id)
         if not rows:
@@ -416,13 +437,15 @@ def _update_worker(owner, **patch):
 
 
 def _continue_rounds():
+    from app.services import training_history
+    training_history.resume_requests()
     config = get_config()
     for item in store.active_rounds():
         sid = item["source_id"]
         if item["scheduled"] and (not config["enabled"] or not config["sources"].get(sid, {}).get("enabled")):
             continue
         store.enqueue_round(sid, item["symbols"], window_key=item["window_key"], scheduled_for=item["scheduled_for"],
-                            scheduled=item["scheduled"], batch_size=config["max_symbols_per_cycle"])
+                            scheduled=item["scheduled"], batch_size=batch_size_for(sid, config))
 
 
 async def run_cycle(*, owner=None):

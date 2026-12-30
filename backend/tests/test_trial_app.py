@@ -141,7 +141,7 @@ def test_allowlist_covers_frontend_api_contract(client):
         if path.startswith("/transaction-agent/strategies") or re.fullmatch(r"/stocks/[^/]+/features(?:/(?:refresh|history))?", path):
             assert response.status_code == 404
             continue
-        if path.startswith(("/research/", "/investment-research/", "/tracking/", "/monitoring/", "/events/", "/data-center/", "/autopilot/", "/runtime/", "/admin/data-assets", "/settings/llm", "/news/overseas", "/news/earnings", "/macro/", "/merrill-clock", "/kline-learning/", "/kline-replay/")) or (path.startswith("/market/") and not path.startswith("/market/kline/")) or (path.startswith("/stocks/") and path.endswith("/fundamentals/history")):
+        if path.startswith(("/decision-signals/", "/portfolio", "/stock-picker-agents", "/research/", "/investment-research/", "/tracking/", "/monitoring/", "/events/", "/data-center/", "/autopilot/", "/runtime/", "/admin/data-assets", "/settings/llm", "/news/overseas", "/news/earnings", "/macro/", "/merrill-clock", "/kline-learning/", "/kline-replay/", "/training/")) or (path.startswith("/market/") and not path.startswith("/market/kline/")) or (path.startswith("/stocks/") and path.endswith("/fundamentals/history")):
             assert response.status_code == 404
             continue
         assert response.status_code == 200, (method, path, response.text)
@@ -160,6 +160,12 @@ def test_unlisted_methods_are_not_exposed(client, method, path):
 
 @pytest.mark.parametrize("method,path", [
     ("HEAD", "/lab"), ("HEAD", "/research"),
+    ("GET", "/portfolio"), ("GET", "/screener"),
+    ("GET", "/api/portfolio"), ("GET", "/api/portfolio/brief"), ("POST", "/api/portfolio/trades"),
+    ("GET", "/api/decision-signals/scorecard"), ("GET", "/api/stock-picker-agents/screens"),
+    ("POST", "/api/data-center/knowledge/quality"),
+    ("POST", "/api/training/sessions"), ("POST", "/api/training/sessions/private/step"),
+    ("POST", "/api/training/enable"), ("POST", "/api/training/collect"),
     ("POST", "/api/investment-research/dossiers"),
     ("PATCH", "/api/investment-research/dossiers/private"),
     ("POST", "/api/investment-research/dossiers/private/materials/upload"),

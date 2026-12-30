@@ -330,6 +330,8 @@ def _record_health(user_id, overview, now):
 
 def refresh(user_id, *, now=None, limit=BATCH_SIZE):
     """One bounded local pass, usable even with worker or automation disabled."""
+    from app.services import decision_signal_scorecard
+
     now = time.time() if now is None else float(now)
     limit = max(1, min(int(limit), BATCH_SIZE))
     token = current_user_id.set(int(user_id))
@@ -352,12 +354,17 @@ def refresh(user_id, *, now=None, limit=BATCH_SIZE):
                     pass
         due = _due_reviews(user_id, theses, now)
         inserted += due["inserted"] if isinstance(due, dict) else int(due)
+        try:
+            checked = decision_signal_scorecard.refresh(user_id, now, limit)
+        except (OSError, sqlite3.Error, ValueError, TypeError, KeyError):
+            checked = 0
+            errors.append("scorecard")
         overview = status(user_id, now=now)
         try:
             inserted += _record_health(user_id, overview, now)["inserted"]
         except tracking_store.ScanConflict:
             pass
         return {**overview, "status": "partial" if errors or any(overview[s]["pending"] for s in ("news", "calendar")) else "completed",
-                "inserted": inserted, "errors": errors}
+                "inserted": inserted, "scorecard_checked": checked, "errors": errors}
     finally:
         current_user_id.reset(token)

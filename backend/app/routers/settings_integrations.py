@@ -102,7 +102,7 @@ def _klineshare_block(user_id: int) -> dict[str, Any]:
         "api_base": klineshare_service.effective_api_base(),
         "documentation_url": "https://data.klineshare.cn/docs",
         "recommended": True,
-        "role": "推荐可选行情源：A 股 K 线、实时行情等（在配置台选择 KlineShare 时优先于公开源链）",
+        "role": "可选行情源，启用后优先读取 KlineShare 的 A 股 K 线与实时行情。",
         "env_keys": ["KLINESHARE_API_KEY", "KLINESHARE_API_BASE"],
         "integrations_keys": ["klineshare_api_key", "klineshare_api_base"],
     }
@@ -125,7 +125,7 @@ def _market_data_block(user_id: int) -> dict[str, Any]:
         "options": [
             {
                 "id": "klineshare",
-                "label": "KlineShare（推荐）",
+                "label": "KlineShare",
                 "documentation_url": "https://data.klineshare.cn/docs",
             },
             {"id": "tushare", "label": "Tushare Pro", "documentation_url": "https://tushare.pro/document/2"},
@@ -192,7 +192,7 @@ PUBLIC_DATA_SOURCES: list[dict[str, Any]] = [
         "name": "KlineShare 行情 API",
         "category": "api_key_optional",
         "authentication": "api_key",
-        "description": "可选 A 股 K 线/行情增强（配置台推荐接入）",
+        "description": "A 股 K 线与行情（可选）",
         "documentation_url": "https://data.klineshare.cn/docs",
         "notes": "在配置台填写 API Key 并选择 KlineShare 为行情提供商",
     },

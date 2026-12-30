@@ -15,10 +15,20 @@ function normalizeApiRoot() {
 
 const apiRoot = normalizeApiRoot();
 
-const client = axios.create({
+export const client = axios.create({
   baseURL: apiRoot,
   timeout: 120000,
 });
+
+export async function getTrainingReview(id, { signal } = {}) {
+  const { data } = await client.get(`/training/sessions/${encodeURIComponent(id)}/review`, { signal, timeout: 60_000 });
+  return data;
+}
+
+export async function getSignalScorecard(params = {}, { signal } = {}) {
+  const { data } = await client.get("/decision-signals/scorecard", { params, signal });
+  return data;
+}
 
 const TOKEN_KEY = "sva_token";
 const authExpiredListeners = new Set();
@@ -310,6 +320,31 @@ export async function prepareEarningsReport(id) {
 
 export async function analyzeEarningsReport(id, focus = "") {
   const { data } = await client.post(`/news/earnings/${encodeURIComponent(id)}/analyze`, { focus }, { timeout: 20_000 });
+  return data;
+}
+
+export async function getEarningsExcerpts(id, q, { signal } = {}) {
+  const { data } = await client.get(`/news/earnings/${encodeURIComponent(id)}/excerpts`, { params: { q }, signal });
+  return data;
+}
+
+export async function getEarningsComparison(id, { signal } = {}) {
+  const { data } = await client.get(`/news/earnings/${encodeURIComponent(id)}/comparison`, { signal });
+  return data;
+}
+
+export async function prepareEarningsComparison(id) {
+  const { data } = await client.post(`/news/earnings/${encodeURIComponent(id)}/comparison`, {});
+  return data;
+}
+
+export async function analyzeEarningsPeriods(id, focus) {
+  const { data } = await client.post(`/news/earnings/${encodeURIComponent(id)}/deep-analysis`, { focus });
+  return data;
+}
+
+export async function importInvestmentFiling(dossier, payload) {
+  const { data } = await client.post(`/investment-research/dossiers/${encodeURIComponent(dossier)}/earnings`, payload);
   return data;
 }
 
@@ -865,5 +900,46 @@ export async function resetKnowledgePrompt(name, payload) {
 
 export async function activateKnowledgePrompt(name, payload) {
   const { data } = await client.post(`/data-center/knowledge/prompts/${encodeURIComponent(name)}/activate`, payload, { timeout: 30_000 });
+  return data;
+}
+
+// Historical trading has its own forward-only API. Never request full replay data here.
+export async function getTrainingCoverage(symbol, { signal } = {}) {
+  const { data } = await client.get("/training/coverage", { params: { symbol }, signal });
+  return data;
+}
+
+export async function enableTraining() {
+  const { data } = await client.post("/training/enable");
+  return data;
+}
+
+export async function requestTrainingSymbol(symbol, interval) {
+  const { data } = await client.post("/training/collect", { symbol, interval });
+  return data;
+}
+
+export async function listTrainingSessions({ signal } = {}) {
+  const { data } = await client.get("/training/sessions", { signal });
+  return data;
+}
+
+export async function getTrainingSession(id, { signal } = {}) {
+  const { data } = await client.get(`/training/sessions/${encodeURIComponent(id)}`, { signal });
+  return data;
+}
+
+export async function createTrainingSession(config) {
+  const { data } = await client.post("/training/sessions", config);
+  return data;
+}
+
+export async function stepTrainingSession(id, decision) {
+  const { data } = await client.post(`/training/sessions/${encodeURIComponent(id)}/step`, decision);
+  return data;
+}
+
+export async function finishTrainingSession(id, version) {
+  const { data } = await client.post(`/training/sessions/${encodeURIComponent(id)}/finish`, { version });
   return data;
 }

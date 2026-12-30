@@ -49,6 +49,43 @@ def test_score_views_returns_transaction_agent_schema():
         assert view["metadata"]["model_version"] == "rule-based.transaction-agent-adapter.v1"
 
 
+def test_signal_text_does_not_report_scoring_defaults_as_observations():
+    bundle = {"symbol": "300302.SZ", "technical": {}, "fundamentals": {}, "flow": {}}
+    views = {view["strategy_id"]: view for view in svc._score_views(bundle)}
+    trend = views["trend_following_mid"]
+    assert (trend["score"], trend["confidence"], trend["direction"]) == (32, 0.72, "bearish")
+    assert "20日涨跌幅 —" in trend["reasons"][0]
+    assert "5/20日量能比 —" in trend["reasons"][2]
+    assert "资金数据不足" in views["flow_confluence"]["viewpoint"]
+    assert "趋势确认项 —" in views["swing_trading"]["reasons"][1]
+    for view in views.values():
+        detail = view["detailed_analysis"]
+        assert "规则" in detail["score_interpretation"]
+        assert "置信度" not in detail["score_interpretation"]
+        text = " ".join([view["viewpoint"], *view["reasons"], *detail["signal_checks"]])
+        for fallback in ("0.00%", "量能比 1.00", "净流入 0", "未知%", "—%"):
+            assert fallback not in text
+
+
+def test_signal_text_preserves_real_zero_and_excludes_incomplete_flow_windows():
+    bundle = {
+        "symbol": "300302.SZ",
+        "technical": {"change_5d_pct": 0, "volume_ratio_5d_20d": 0},
+        "fundamentals": {},
+        "flow": svc._latest_flow_summary([{"main_net_inflow": 0, "lg_net_inflow": 10}] * 5),
+    }
+    views = {view["strategy_id"]: view for view in svc._score_views(bundle)}
+    reasons = views["short_term_trading"]["reasons"]
+    assert "5日涨跌幅 0.00%" in reasons[0]
+    assert "量能比 0.00，主力5日净流入 0" in reasons[1]
+    assert "超大单+大单5日净流入 —" in views["mutual_fund_crowding"]["reasons"][2]
+    partial = svc._latest_flow_summary([{"main_net_inflow": 99}])
+    short_history = svc._score_views({**bundle, "flow": partial})
+    view = next(item for item in short_history if item["strategy_id"] == "flow_confluence")
+    assert "资金数据不足" in view["detailed_analysis"]["headline"]
+    assert all("净流入 99" not in line for line in view["detailed_analysis"]["signal_checks"])
+
+
 def test_historical_bundle_excludes_future_snapshots_and_undated_flows(monkeypatch):
     import asyncio
     from datetime import datetime
@@ -94,6 +131,21 @@ def test_historical_bundle_excludes_future_snapshots_and_undated_flows(monkeypat
     assert result["market_institution"]["north_net_tgt"] == 10
     assert result["market_institution"]["margin_balance_change"] == 10
     assert result["data_limitations"]
+
+
+def test_live_view_uses_last_shanghai_session_when_provider_omits_as_of(monkeypatch):
+    import asyncio
+    from datetime import datetime
+
+    async def kline(*args):
+        stamp = datetime.fromisoformat("2026-07-09T16:00:00+00:00").timestamp()
+        return {"candles": [{"t": stamp, "c": 10, "v": 20}], "kline_source": "tencent_fallback"}
+
+    monkeypatch.setattr(svc.kline_pipeline, "fetch_a_share_kline_with_fallbacks", kline)
+    monkeypatch.setattr(svc.company_fundamentals_store, "latest_for_symbol", lambda *_: {})
+    monkeypatch.setattr(svc.market_history_cache, "load_series", lambda *_: {"items": [{"date": "2026-07-10"}]})
+    result = asyncio.run(svc.collect_signal_bundle("300302.SZ"))
+    assert result["as_of"] is None and result["data_as_of"] == "2026-07-10"
 
 
 def test_as_of_rejects_suffixes_and_noncanonical_dates():

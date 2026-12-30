@@ -40,9 +40,10 @@ export function overseasTransport(transport) {
   })[transport] || "采集方式待确认";
 }
 
-export function overseasEmptyState({ filtered, enabled, hasError }) {
+export function overseasEmptyState({ filtered, enabled, running, isAdmin, hasError }) {
   if (hasError) return { title: "快讯读取失败", description: "请检查后端连接后重试。" };
   if (filtered) return { title: "没有符合条件的消息", description: "更换来源、关键词或清除筛选。" };
-  if (enabled === false) return { title: "暂无归档消息", description: "在后台采集设置中启用海外快讯。" };
-  return { title: "暂无归档消息", description: "等待首次采集，可在来源状态中查看进度。" };
+  if (enabled === false) return { title: "暂无归档消息", description: isAdmin === false ? "请联系管理员启用海外快讯。" : "在后台采集设置中启用海外快讯。" };
+  if (running === false) return { title: "暂无归档消息", description: isAdmin ? "请启动海外快讯采集服务。" : "请联系管理员启动采集服务。" };
+  return { title: "暂无归档消息", description: "请等待采集或检查来源状态。" };
 }

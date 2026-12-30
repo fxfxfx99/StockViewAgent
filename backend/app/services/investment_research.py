@@ -85,6 +85,50 @@ def add_material(uid, dossier_id, payload):
     return store.add_material(uid, dossier_id, value)
 
 
+def add_filing(uid, dossier_id, *, report_id, extraction_id, excerpt_ids, comparison_anchor_id=None):
+    """Only identifiers cross the API. Re-read the actual public filing and owned metrics."""
+    from app.services import earnings, earnings_compare, earnings_index
+    from app.storage import earnings_store
+    dossier = store.get_dossier(uid, dossier_id)
+    report = earnings_store.get_report(report_id)
+    if not dossier or not report:
+        raise store.NotFound("研究档案或财报不存在")
+    if (not earnings_compare.formal(report) or dossier["target_type"] != "stock"
+            or dossier["target_code"] != report["symbol"]):
+        raise store.ResearchConflict("仅可将正式财报加入同一股票的研究档案")
+    extraction = earnings._cached_extraction(report)
+    if not extraction or extraction.get("extraction_id") != extraction_id:
+        raise store.ResearchConflict("财报解析版本已变化，请刷新后重新选择原文")
+    document = earnings_compare.source(report, extraction)
+    refs = {r["id"]: r for r in earnings_index.excerpts(report, extraction, limit=None)}
+    requested = set(excerpt_ids)
+    metrics = []
+    if comparison_anchor_id:
+        anchor = earnings_store.get_report(comparison_anchor_id)
+        if not anchor or anchor["symbol"] != report["symbol"]:
+            raise store.ResearchConflict("跨期对照与当前财报不匹配")
+        comparison = earnings.comparison(uid, anchor)
+        if document not in comparison["documents"]:
+            raise store.ResearchConflict("财报版本已变化，请刷新后重试")
+        column = comparison["documents"].index(document)
+        for row in comparison["rows"]:
+            metric = row["cells"][column]
+            if metric:
+                ids = [e["id"] for e in metric["evidence"]]
+                requested.update(ids)
+                metrics.append({**{k: metric[k] for k in ("name", "value", "unit", "period", "period_type")},
+                                "excerpt_ids": ids})
+    if not requested or not requested <= refs.keys():
+        raise ValueError("请选择本版本实际包含的原文或可核对指标")
+    fragments = [r for key, r in refs.items() if key in requested]
+    return store.add_material(uid, dossier_id, {
+        "kind": "filing", "title": report["title"], "filing": document, "metrics": metrics,
+        "source_url": document.get("pdf_url"), "published_at": document.get("published_at"),
+        "sha256": document["document_sha"], "provenance": "official_filing_excerpt",
+        "pages": fragments, "text": "\n\n".join(f"第 {r['page']} 页 · {r['section']}\n{r['quote']}" for r in fragments),
+    })
+
+
 def _file_path(uid, sha):
     if type(uid) is not int or uid < 1 or not re.fullmatch(r"[a-f0-9]{64}", str(sha)):
         raise ValueError("材料文件标识无效")

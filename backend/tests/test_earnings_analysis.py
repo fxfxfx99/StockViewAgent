@@ -287,3 +287,48 @@ def test_response_size_is_bounded_with_no_repair_call(monkeypatch):
     with pytest.raises(engine.EarningsError, match="超过上限"):
         analyze()
     assert len(requests) == 1
+
+
+def test_ocr_table_metrics_are_read_from_selected_page_and_claims_keep_exact_quotes(monkeypatch):
+    configure()
+    doc = {"id": "d", "report_type": "annual", "report_period": "2025-12-31"}
+    page = "单位：元\n主要会计数据 | 2025年 | 2024年\n营业收入 | 1,000.00 | 900.00"
+    scan = dict(extraction(page), ocr_pages=[3])
+    response = report()
+    response["metrics"] = []
+    findings = response["sections"][0]["findings"]
+    findings[0].update(text="营业收入增长。", evidence=["e1"])
+    findings.append({"kind": "fact", "text": "每股收益增长。", "evidence": ["e1"]})
+    requests = mock_http(monkeypatch, response)
+    output = asyncio.run(engine.analyze_document(1, doc, scan, before_dispatch=lambda: None))
+    assert len(requests) == 1 and output["coverage"]["ocr_performed"]
+    body = json.loads(requests[0].content)
+    payload = json.loads(body["messages"][1]["content"])
+    assert payload["evidence"] == {"e1": {"page": 3, "quote": page}}
+    result = output["report"]
+    assert result["metrics"] == [{"name": "营业收入", "unit": "元", "value": "1,000.00",
+                                  "period": "2025年", "period_type": "annual",
+                                  "evidence": [{"page": 3, "quote": page}]}]
+    first, second = result["sections"][0]["findings"]
+    assert first["kind"] == "fact" and first["evidence"] == [{"page": 3, "quote": page}]
+    assert second["kind"] == "gap" and "每股收益" in second["text"]
+    context, original = engine._prepare_context(doc, scan, "")
+    metrics = engine._ocr_metrics(payload)
+    for keys in (["e8"], ["e1", "e1"], [], "e1", [{}]):
+        findings[0]["evidence"] = keys
+        with pytest.raises(engine.EarningsError):
+            engine._validate_ocr_report(json.dumps(response), context, original, payload["evidence"], metrics)
+    findings[0]["evidence"] = ["e1"]
+    response["metrics"] = report()["metrics"]
+    with pytest.raises(engine.EarningsError):
+        engine._validate_ocr_report(json.dumps(response), context, original, payload["evidence"], metrics)
+
+
+def test_interim_report_without_annual_table_retains_regular_metric_analysis(monkeypatch):
+    configure()
+    requests = mock_http(monkeypatch)
+    result = asyncio.run(engine.analyze_document(1, {"id": "d", "report_type": "q1"},
+        dict(extraction(), ocr_pages=[3]), before_dispatch=lambda: None))
+    assert len(requests) == 1
+    assert result["report"]["metrics"][0]["value"] == "100"
+    assert "pages" in json.loads(json.loads(requests[0].content)["messages"][1]["content"])

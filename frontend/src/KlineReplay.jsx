@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, App as AntApp, AutoComplete, Button, DatePicker, Grid, Input, Layout, Segmented, Select, Slider, Spin, Switch, Tag, Tooltip } from "antd";
 import PlayCircleOutlined from "@ant-design/icons/es/icons/PlayCircleOutlined";
 import PauseCircleOutlined from "@ant-design/icons/es/icons/PauseCircleOutlined";
@@ -8,12 +8,9 @@ import UndoOutlined from "@ant-design/icons/es/icons/UndoOutlined";
 import DownloadOutlined from "@ant-design/icons/es/icons/DownloadOutlined";
 import DeleteOutlined from "@ant-design/icons/es/icons/DeleteOutlined";
 import InfoCircleOutlined from "@ant-design/icons/es/icons/InfoCircleOutlined";
-import LineChartOutlined from "@ant-design/icons/es/icons/LineChartOutlined";
-import EditOutlined from "@ant-design/icons/es/icons/EditOutlined";
-import ReloadOutlined from "@ant-design/icons/es/icons/ReloadOutlined";
 import ReactECharts from "echarts-for-react";
 import dayjs from "dayjs";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import AppToolbar from "./AppToolbar.jsx";
 import { ConfigConsoleButton } from "./ConfigConsole.jsx";
 import { useAuth } from "./AuthContext.jsx";
@@ -25,6 +22,15 @@ import { candleDate, clampReplayCursor, exportReplayNotesCsv, findReplayCursor, 
 import * as api from "./api.js";
 import "./KlineReplay.css";
 import "./KlineViewportControls.css";
+
+const Training = lazy(() => import("./Training.jsx"));
+
+function ReplayMode({ training = false }) {
+  return <nav className="replay-mode" aria-label="复盘模式">
+    {training ? <Link to="/replay">自由复盘</Link> : <span aria-current="page">自由复盘</span>}
+    {training ? <span aria-current="page">模拟炒股</span> : <Link to="/replay?mode=training">模拟炒股</Link>}
+  </nav>;
+}
 
 const EMPTY = [];
 const PERIODS = [{ label: "日 K", value: "1d" }, { label: "周 K", value: "1wk" }, { label: "月 K", value: "1mo" }];
@@ -89,7 +95,7 @@ function MetricTable({ candle, data }) {
   return <table className="replay-metrics-table"><caption className="replay-sr-only">{candleDate(candle)} 历史行情与估值数据</caption><tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((item) => <td key={item.key}>
     <Tooltip title={metadataText(candle?.metrics?.[item.key], data?.metric_definitions?.[item.key], item.note)}><span tabIndex={0} className="replay-metric-label">{item.label}<InfoCircleOutlined aria-hidden="true" /></span></Tooltip>
     <strong>{item.value}</strong>
-    {item.financial ? <span className={`replay-metric-status${candle?.metrics?.[item.key]?.status === "estimated" ? " is-estimated" : ""}`}>{item.value === "—" ? "缺少历史数据" : candle?.metrics?.[item.key]?.status === "estimated" ? "估算 · 历史市值 / PE" : candle?.metrics?.[item.key]?.status === "calculated" ? "按当时已公告财报计算" : "历史口径"}</span> : null}
+    {item.financial ? <span className={`replay-metric-status${candle?.metrics?.[item.key]?.status === "estimated" ? " is-estimated" : ""}`}>{item.value === "—" ? "" : candle?.metrics?.[item.key]?.status === "estimated" ? "估算 · 历史市值 / PE" : candle?.metrics?.[item.key]?.status === "calculated" ? "按当时已公告财报计算" : "历史口径"}</span> : null}
   </td>)}</tr>)}</tbody></table>;
 }
 function PracticeNotebook({ userId, symbol, date, close, blind, onFocus }) {
@@ -127,15 +133,15 @@ function PracticeNotebook({ userId, symbol, date, close, blind, onFocus }) {
     document.body.appendChild(anchor); anchor.click(); anchor.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  return <aside className="replay-notebook replay-panel" aria-label="盘感练习笔记"><div className="replay-panel-heading"><div><h2><EditOutlined aria-hidden="true" /> 复盘笔记</h2></div><Tooltip title="导出截至回放日的笔记"><Button type="text" icon={<DownloadOutlined />} aria-label="导出复盘笔记" disabled={!visibleNotes.length} onClick={download} /></Tooltip></div>
+  return <aside className="replay-notebook replay-panel" aria-label="盘感练习笔记"><div className="replay-panel-heading"><div><h2>复盘笔记</h2></div><Tooltip title="导出截至回放日的笔记"><Button type="text" icon={<DownloadOutlined />} aria-label="导出复盘笔记" disabled={!visibleNotes.length} onClick={download} /></Tooltip></div>
     <div className="replay-note-composer"><div className="replay-note-date"><span>判断日期</span><strong>{date || "等待载入"}</strong></div>
       <Segmented block aria-label="当前方向判断" options={STANCES} value={draft.stance} disabled={!date} onChange={(stance) => { onFocus(); updateDraft({ stance }); }} />
       <Input.TextArea aria-label="当前交易日的判断依据" value={draft.text} onFocus={onFocus} onChange={(event) => updateDraft({ text: event.target.value })} placeholder="记录判断依据、关键价位和后续观察条件" autoSize={{ minRows: 5, maxRows: 9 }} maxLength={2000} showCount disabled={!date} />
-      <Button type="primary" block onClick={save} disabled={!date || !draft.text.trim()}>{saved ? "更新当日判断" : "记录当日判断"}</Button>
+      <Button block onClick={save} disabled={!date || !draft.text.trim()}>{saved ? "更新当日判断" : "记录当日判断"}</Button>
       <p className="replay-caption">笔记按账户保存在本浏览器，仅显示截至回放日的记录。</p>
       {storageError ? <Alert type="warning" showIcon message="浏览器无法保存笔记，请在离开前导出。" /> : null}
     </div>
-    <div className="replay-note-history"><div className="replay-between"><h3>历史笔记</h3><span>{visibleNotes.length} 条</span></div>{visibleNotes.length ? <ol>{visibleNotes.map((note) => <li key={note.id}><div className="replay-between"><time dateTime={note.date}>{note.date}</time><Tag color={note.stance === "bullish" ? "red" : note.stance === "bearish" ? "green" : "default"}>{STANCE_LABEL[note.stance] || "观察"}</Tag></div><p>{note.text}</p><div className="replay-between"><span className="replay-caption">当日收盘 {fixed(note.price)}</span><Button type="text" size="small" icon={<DeleteOutlined />} aria-label={`删除 ${note.date} 的复盘笔记`} onClick={() => remove(note)} /></div></li>)}</ol> : <div className="replay-notes-empty"><EditOutlined aria-hidden="true" /><p>暂无笔记</p></div>}</div>
+    <div className="replay-note-history"><div className="replay-between"><h3>历史笔记</h3>{visibleNotes.length ? <span>{visibleNotes.length} 条</span> : null}</div>{visibleNotes.length ? <ol>{visibleNotes.map((note) => <li key={note.id}><div className="replay-between"><time dateTime={note.date}>{note.date}</time><Tag color={note.stance === "bullish" ? "red" : note.stance === "bearish" ? "green" : "default"}>{STANCE_LABEL[note.stance] || "观察"}</Tag></div><p>{note.text}</p><div className="replay-between"><span className="replay-caption">当日收盘 {fixed(note.price)}</span><Button type="text" size="small" icon={<DeleteOutlined />} aria-label={`删除 ${note.date} 的复盘笔记`} onClick={() => remove(note)} /></div></li>)}</ol> : <p className="replay-caption">暂无笔记，请先记录当日判断。</p>}</div>
   </aside>;
 }
 function KlineReplayWorkspace({ user, authRequired, logout, initialSymbol }) {
@@ -143,14 +149,14 @@ function KlineReplayWorkspace({ user, authRequired, logout, initialSymbol }) {
   const screens = Grid.useBreakpoint();
   const compact = !screens.md;
   const today = useMemo(() => dayjs(candleDate({ t: Date.now() / 1000 })), []);
-  const [stockInput, setStockInput] = useState(initialSymbol || "600519");
+  const [stockInput, setStockInput] = useState(initialSymbol);
   const [stockOptions, setStockOptions] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [range, setRange] = useState(() => [today.subtract(1, "year"), today]);
   const [startDate, setStartDate] = useState(null);
-  const [request, setRequest] = useState(() => ({ symbol: initialSymbol || "600519", start_date: today.subtract(1, "year").format("YYYY-MM-DD"), end_date: today.format("YYYY-MM-DD"), replayStart: "", version: 0 }));
+  const [request, setRequest] = useState(() => ({ symbol: initialSymbol, start_date: today.subtract(1, "year").format("YYYY-MM-DD"), end_date: today.format("YYYY-MM-DD"), replayStart: "", version: 0 }));
   const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(initialSymbol));
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
   const [cursor, setCursor] = useState(0);
@@ -194,6 +200,7 @@ function KlineReplayWorkspace({ user, authRequired, logout, initialSymbol }) {
   }, [searchTerm]);
 
   useEffect(() => {
+    if (!request.symbol) return;
     const controller = new AbortController();
     setLoading(true); setError(""); setData(null); setPlaying(false); setCursor(0); setOrigin(0); setJumpDate(null); setJumpNotice("");
     api.getKlineReplay(request.symbol, { start_date: request.start_date, end_date: request.end_date, refresh: request.version > 0, signal: controller.signal }).then((result) => {
@@ -260,7 +267,7 @@ function KlineReplayWorkspace({ user, authRequired, logout, initialSymbol }) {
     if (range[1].diff(range[0], "day") > 3660) { setFormError("单次复盘最多 10 年，请缩小范围。"); return; }
     if (startDate && (startDate.isBefore(range[0], "day") || startDate.isAfter(range[1], "day"))) { setFormError("起练日期需在数据范围内。"); return; }
     setFormError(""); setPlaying(false);
-    setRequest({ symbol, start_date: range[0].format("YYYY-MM-DD"), end_date: range[1].format("YYYY-MM-DD"), replayStart: startDate?.format("YYYY-MM-DD") || "", version: request.version + 1 });
+    setRequest({ symbol, start_date: range[0].format("YYYY-MM-DD"), end_date: range[1].format("YYYY-MM-DD"), replayStart: startDate?.format("YYYY-MM-DD") || "", version: request.symbol ? request.version + 1 : 0 });
   };
   const seek = (index) => { setPlaying(false); setJumpNotice(""); setCursor(clampReplayCursor(index, candles.length)); };
   const jump = () => {
@@ -279,32 +286,35 @@ function KlineReplayWorkspace({ user, authRequired, logout, initialSymbol }) {
   const stockTitle = blind ? "盲练标的" : data?.name || data?.symbol || request.symbol;
 
   return <Layout className="sva-layout replay-layout"><AppToolbar active="replay" settingsAction={<ConfigConsoleButton isAdmin={user?.role === "admin"} />} user={user} authRequired={authRequired} onLogout={logout} />
-    <Layout.Content className="replay-content"><header className="replay-heading"><div><h1>K 线复盘</h1><p>逐日回放行情，记录判断。</p></div><div className="replay-blind-control"><div><strong>隐藏标的</strong></div><Switch checked={blind} onChange={setBlind} aria-label="隐藏股票名称和代码" /></div></header>
-      <form className="replay-setup replay-panel" onSubmit={submit} aria-label="设置 K 线复盘"><div className="replay-field replay-stock-field"><label htmlFor="replay-stock-input">复盘标的</label>{blind ? <div className="replay-blind-stock"><LineChartOutlined aria-hidden="true" /><span>标的已隐藏</span><Button size="small" type="text" onClick={() => setBlind(false)}>更换</Button></div> : <AutoComplete id="replay-stock-input" value={stockInput} options={stockOptions} onSearch={setSearchTerm} onChange={setStockInput} onSelect={() => setSearchTerm("")} placeholder="输入股票代码或简称" aria-label="股票代码或简称" allowClear />}</div>
+    <Layout.Content className="replay-content"><header className="replay-heading"><h1>K 线复盘</h1><ReplayMode /></header>
+      <form className="replay-setup" onSubmit={submit} aria-label="设置 K 线复盘"><div className="replay-field replay-stock-field"><div className="replay-stock-label">
+          <label htmlFor="replay-stock-input">复盘标的</label>
+          {normalizeReplayCode(stockInput) && <div className="replay-blind-control">隐藏标的<Switch size="small" checked={blind} onChange={setBlind} aria-label="隐藏股票名称和代码" /></div>}
+        </div>{blind ? <div className="replay-blind-stock"><span>已隐藏</span><Button size="small" type="text" onClick={() => setBlind(false)}>更换</Button></div> : <AutoComplete id="replay-stock-input" value={stockInput} options={stockOptions} onSearch={setSearchTerm} onChange={setStockInput} onSelect={() => setSearchTerm("")} placeholder="输入股票代码或简称" aria-label="股票代码或简称" allowClear />}</div>
         <div className="replay-field replay-range-field"><label htmlFor="replay-data-start">数据范围</label><DatePicker.RangePicker id={{ start: "replay-data-start", end: "replay-data-end" }} value={range} onChange={setRange} allowClear={false} disabledDate={(date) => date.isAfter(today, "day")} inputReadOnly aria-label="历史数据起止日期" /></div>
         <div className="replay-field replay-start-field"><label htmlFor="replay-start-date">起练日期 <span>可选</span></label><DatePicker id="replay-start-date" value={startDate} onChange={setStartDate} placeholder="默认预览前 60 根" inputReadOnly disabledDate={(date) => date.isAfter(today, "day") || (range?.[0] && date.isBefore(range[0], "day")) || (range?.[1] && date.isAfter(range[1], "day"))} /></div>
-        <Button type="primary" htmlType="submit" icon={<ReloadOutlined aria-hidden="true" />} loading={loading}>载入复盘</Button>
+        <Button type={current ? "default" : "primary"} htmlType="submit" loading={loading}>载入复盘</Button>
       </form>
       {formError ? <Alert className="replay-alert" type="warning" showIcon message={formError} closable onClose={() => setFormError("")} /> : null}
       {data?.cache_stale ? <Alert className="replay-alert" type="warning" showIcon message="历史来源不可用，显示上次保存的数据。" /> : null}
       {error ? <Alert className="replay-alert" type="error" showIcon message="历史行情加载失败" description={error} action={<Button onClick={() => setRequest((previous) => ({ ...previous, version: previous.version + 1 }))}>重试</Button>} /> : null}
-      {loading ? <section className="replay-loading replay-panel" aria-busy="true"><Spin size="large" /><h2>正在载入历史行情…</h2></section> : !current ? <section className="replay-empty replay-panel"><LineChartOutlined aria-hidden="true" /><h2>{error ? "复盘数据未载入" : "所选区间暂无行情"}</h2><p>{error ? "请重试或调整股票与日期范围。" : "请检查代码或扩大日期范围。"}</p></section> : <div className="replay-workspace"><main className="replay-main">
-        <section className="replay-snapshot replay-panel" aria-label="当前回放日的数据快照"><div className="replay-snapshot-heading"><div className="replay-stock-heading"><h2>{stockTitle}</h2>{!blind && data?.name && data.name !== data.symbol ? <span>{data.symbol}</span> : null}<Tag>{blind ? "盲练中" : "历史复盘"}</Tag></div><div className="replay-current-quote"><strong className={signClass(current.change_pct)}>{fixed(current.c)}</strong><span className={signClass(current.change_pct)}>{percentage(current.change_pct, true)}</span></div></div>
-          <div className="replay-snapshot-date"><span>回放日期</span><strong><time dateTime={currentDate}>{currentDate}</time><span>当日收盘</span></strong></div><MetricTable candle={current} data={data} />
+      {loading ? <section className="replay-loading replay-panel" aria-busy="true"><Spin aria-label="正在载入历史行情" /></section> : !current ? !error && request.symbol && <p role="status" className="replay-empty">所选区间暂无行情，请检查代码或扩大日期范围。</p> : <div className="replay-workspace"><main className="replay-main">
+        <section className="replay-snapshot replay-panel" aria-label="当前回放日的数据快照"><div className="replay-snapshot-heading"><div className="replay-stock-heading"><h2>{stockTitle}</h2>{!blind && data?.name && data.name !== data.symbol ? <span>{data.symbol}</span> : null}<time dateTime={currentDate}>{currentDate}</time></div><div className="replay-current-quote"><span>收盘</span><strong className={signClass(current.change_pct)}>{fixed(current.c)}</strong><span className={signClass(current.change_pct)}>{percentage(current.change_pct, true)}</span></div></div>
         </section>
         <section className="replay-chart-panel replay-panel" aria-label="逐根 K 线图与回放控制"><div className="replay-chart-toolbar stock-replay-chart-toolbar"><Segmented options={PERIODS} value={period} onChange={setPeriod} aria-label="K 线周期" /><div className="stock-replay-viewport-actions" role="group" aria-label="回放 K 线显示范围"><Button size="small" onClick={resetViewport} disabled={!canReplay}>最近 {visibleBars} 根</Button><Button size="small" onClick={showAll} disabled={!canReplay}>全部</Button></div></div><KlineIndicatorControls settings={indicatorSettings} onChange={(next) => { paused(); return setIndicatorSettings(next); }} compact={compact} />
-          <div className="replay-chart-context"><span><i aria-hidden="true" />截至 {currentDate}</span><span>{periodNote}</span></div>
-            <div className="replay-transport replay-transport-top"><div className="replay-play-buttons"><Tooltip title="回到本次起练日期"><Button icon={<UndoOutlined />} aria-label="重置到起练日期" onClick={reset} disabled={currentIndex === origin} /></Tooltip><Tooltip title="回退 1 个交易日（←）"><Button icon={<StepBackwardOutlined />} aria-label="回退 1 个交易日" onClick={() => step(-1)} disabled={currentIndex === 0} /></Tooltip><Button type="primary" className="replay-play-button" icon={playing ? <PauseCircleOutlined /> : <PlayCircleOutlined />} onClick={() => setPlaying((value) => !value)} disabled={atEnd} aria-label={playing ? "暂停自动回放" : "开始自动回放"}>{playing ? "暂停" : "播放"}</Button><Tooltip title="推进 1 个交易日（→）"><Button icon={<StepForwardOutlined />} aria-label="推进 1 个交易日" onClick={() => step(1)} disabled={atEnd} /></Tooltip><Select value={speed} onChange={setSpeed} options={[0.5, 1, 2, 4].map((value) => ({ label: `${value}×`, value }))} aria-label="回放速度" popupMatchSelectWidth={false} /></div>
+          <div className="replay-chart-context">{periodNote}</div>
+            <div className="replay-transport replay-transport-top"><div className="replay-play-buttons"><Tooltip title="回到本次起练日期"><Button icon={<UndoOutlined />} aria-label="重置到起练日期" onClick={reset} disabled={currentIndex === origin} /></Tooltip><Tooltip title="回退 1 个交易日（←）"><Button icon={<StepBackwardOutlined />} aria-label="回退 1 个交易日" onClick={() => step(-1)} disabled={currentIndex === 0} /></Tooltip><Button type="primary" className="replay-play-button" title="空格键播放或暂停" icon={playing ? <PauseCircleOutlined /> : <PlayCircleOutlined />} onClick={() => setPlaying((value) => !value)} disabled={atEnd} aria-label={playing ? "暂停自动回放" : "开始自动回放"}>{playing ? "暂停" : "播放"}</Button><Tooltip title="推进 1 个交易日（→）"><Button icon={<StepForwardOutlined />} aria-label="推进 1 个交易日" onClick={() => step(1)} disabled={atEnd} /></Tooltip><Select value={speed} onChange={setSpeed} options={[0.5, 1, 2, 4].map((value) => ({ label: `${value}×`, value }))} aria-label="回放速度" popupMatchSelectWidth={false} /></div>
               <div className="replay-jump"><DatePicker value={jumpDate} onChange={setJumpDate} allowClear={false} inputReadOnly aria-label="跳转至历史日期" disabledDate={(date) => date.format("YYYY-MM-DD") < firstDate || date.format("YYYY-MM-DD") > lastDate} /><Button onClick={jump} disabled={!jumpDate}>跳转</Button></div></div>
           {chartOption ? <ReactECharts option={chartOption} onEvents={onEvents} notMerge lazyUpdate style={{ height: getKlineChartHeight(400, indicatorSettings), width: "100%" }} opts={{ renderer: "canvas" }} aria-label={`截至 ${currentDate} 的历史 K 线图`} /> : null}
           {indicatorHints.length ? <div className="stock-replay-indicator-hints" role="status">{indicatorHints.map((hint) => <p key={hint}>{hint}</p>)}</div> : null}
           <div className="replay-player"><div className="replay-player-top"><div className="replay-player-date"><span>当前交易日</span><strong>{currentDate}</strong></div><span className={`replay-play-state${playing ? " is-playing" : ""}`} role="status">{atEnd ? "本段复盘完成" : playing ? "自动推进中" : "已暂停"}</span></div>
             <Slider min={0} max={Math.max(1, candles.length - 1)} value={currentIndex} onChange={seek} disabled={candles.length < 2} tooltip={{ formatter: (index) => candles[index] ? candleDate(candles[index]) : "" }} aria-label="逐日回放进度" ariaValueTextFormatterForHandle={(index) => candles[index] ? candleDate(candles[index]) : ""} />
             <div className="replay-progress-labels"><span>{firstDate}</span><span>{currentIndex + 1} / {candles.length} 个交易日 · {progress}%</span><span>{lastDate}</span></div>
-            {jumpNotice ? <p className="replay-jump-notice" role="status">{jumpNotice}</p> : null}<div className="replay-shortcuts"><span><kbd>←</kbd><kbd>→</kbd> 逐日推进</span><span><kbd>空格</kbd> 播放 / 暂停</span></div>
+            {jumpNotice ? <p className="replay-jump-notice" role="status">{jumpNotice}</p> : null}
           </div>
         </section>
-        <details className="replay-data-notes replay-panel"><summary><InfoCircleOutlined aria-hidden="true" /><span>数据来源与历史口径</span>{warningText.length ? <Tag color="gold">{warningText.length} 项说明</Tag> : null}</summary><div><p>行情来源：{data.source || "历史行情"} · 价格口径：{priceBasis(data.price_basis)} · 成交量单位：{volumeUnit(data.volume_unit)}</p><p>图表和指标仅使用截至回放日的数据；表格展示回放日数据。</p><p>日量比 = 当日成交量 / 前 5 日均量，与盘中量比不同。缺失数据以「—」表示。</p>{warningText.length ? <ul>{warningText.map((warning, index) => <li key={index}>{warning}</li>)}</ul> : null}</div></details>
+        <section className="replay-panel" aria-label="回放日行情与估值"><MetricTable candle={current} data={data} /></section>
+        <details className="replay-data-notes"><summary><span>数据来源与历史口径</span>{warningText.length ? <Tag color="gold">{warningText.length} 项说明</Tag> : null}</summary><div><p>行情来源：{data.source || "历史行情"} · 价格口径：{priceBasis(data.price_basis)} · 成交量单位：{volumeUnit(data.volume_unit)}</p><p>行情与指标截至回放日。</p><p>日量比 = 当日成交量 / 前 5 日均量，与盘中量比不同。缺失数据以「—」表示。</p>{warningText.length ? <ul>{warningText.map((warning, index) => <li key={index}>{warning}</li>)}</ul> : null}</div></details>
       </main><PracticeNotebook userId={user?.id} symbol={data.symbol || request.symbol} date={currentDate} close={current.c} blind={blind} onFocus={paused} /></div>}
     </Layout.Content>
   </Layout>;
@@ -312,6 +322,18 @@ function KlineReplayWorkspace({ user, authRequired, logout, initialSymbol }) {
 export default function KlineReplay() {
   const { user, authRequired, logout } = useAuth();
   const [params] = useSearchParams();
-  const initialSymbol = normalizeReplayCode(params.get("symbol")) || "600519";
+  if (params.get("mode") === "training") {
+    return <Layout className="sva-layout replay-layout">
+      <AppToolbar active="replay" settingsAction={<ConfigConsoleButton isAdmin={user?.role === "admin"} />} user={user} authRequired={authRequired} onLogout={logout} />
+      <Layout.Content className="replay-content">
+        <header className="replay-heading">
+          <h1>K 线复盘</h1>
+          <ReplayMode training />
+        </header>
+        <Suspense fallback={<Spin aria-label="加载模拟炒股" />}><Training key={user?.id} user={user} /></Suspense>
+      </Layout.Content>
+    </Layout>;
+  }
+  const initialSymbol = normalizeReplayCode(params.get("symbol"));
   return <KlineReplayWorkspace key={`${user?.id ?? "local"}:${initialSymbol}`} user={user} authRequired={authRequired} logout={logout} initialSymbol={initialSymbol} />;
 }

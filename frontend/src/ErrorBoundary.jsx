@@ -28,7 +28,7 @@ export class ErrorBoundary extends Component {
             description={
               <div>
                 <Paragraph className="sva-error-boundary__desc">
-                  刷新重试；仍失败时，请反馈下方错误。
+                  若问题持续，请反馈以下错误。
                 </Paragraph>
                 <Text code className="sva-error-boundary__code">
                   {String(this.state.error?.message || this.state.error)}

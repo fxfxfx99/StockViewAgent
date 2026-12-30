@@ -31,7 +31,7 @@ export function formatTime(value) {
       });
 }
 export function number(value, digits = 2) {
-  return value == null || !Number.isFinite(Number(value))
+  return value == null || String(value).trim() === "" || !Number.isFinite(Number(value))
     ? "—"
     : Number(value).toFixed(digits);
 }

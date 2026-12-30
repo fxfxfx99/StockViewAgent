@@ -1,0 +1,28 @@
+.book-page { min-height: 100vh; height: auto; background: var(--sva-bg); }
+.book-main { width: min(100%, 1380px); margin: 0 auto; min-width: 0; padding: var(--sva-page-padding) var(--sva-page-padding) 64px; color: var(--sva-text); font-variant-numeric: tabular-nums; }
+.book-main header,.book-pair { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.book-main header { margin-bottom: 18px; }
+.book-main h1 { margin: 0; font: 650 var(--sva-title-size)/1.35 var(--sva-font-display); }
+.book-main h2 { font-size: var(--sva-font-lg); font-weight: 600; margin: 24px 0 14px; }
+.book-main small { display:block; font-size: 11px; color:var(--sva-text-tertiary); }
+.book-main td { overflow-wrap:anywhere; }
+.book-position { padding: 4px; }
+.book-position > div { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.book-position dl { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:10px 0 0; }
+.book-position dt { font-size:12px; color:var(--sva-text-secondary); }
+.book-position dd { font-weight:500; margin:2px 0 0; }
+.book-entry,.book-risk { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px; }
+.book-entry .ant-input-number { width:100%; }
+.book-totals { display:flex; gap: 18px 8%; flex-wrap:wrap; margin:22px 0; }
+.book-totals > div > span,.book-note { color: var(--sva-text-secondary); font-size:var(--sva-font-sm); line-height:1.7; }
+.book-totals strong { display:block; font-size:clamp(18px, 2vw, 26px); font-weight:600; letter-spacing:-0.4px; margin-top:5px; }
+.book-up { color:var(--sva-up, #d44942); }
+.book-down { color:var(--sva-down, #168262); }
+.book-risk { margin: 12px 0; gap:0 7%; padding-bottom:18px; border-bottom:1px solid var(--sva-separator); }
+.book-pair,.book-breakdown { font-size:var(--sva-font-sm); margin:12px 0; }
+.book-breakdown { display:grid; grid-template-columns: minmax(90px, 32%) 1fr 68px; align-items:center; gap:8px; }
+.book-breakdown > div { background:var(--sva-fill); border-radius:3px; overflow:hidden; }
+.book-breakdown i { display:block; height:7px; background:var(--sva-accent); }
+.book-breakdown strong { text-align:right; }
+.book-empty { padding:28px 16px 52px; margin: 16px 0; text-align:center; border-block:1px solid var(--sva-separator); }
+@media (max-width: 720px) { .book-risk {grid-template-columns:1fr;} .book-entry {column-gap:12px;} }

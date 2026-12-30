@@ -33,7 +33,7 @@ const MARKET_OPTIONS = [
   {
     value: "klineshare",
     label: "KlineShare",
-    hint: "A 股行情与 K 线；API Key 可在 data.klineshare.cn 申请。",
+    hint: "A 股行情与 K 线。",
     doc: "https://data.klineshare.cn/docs",
   },
   {
@@ -58,11 +58,9 @@ export function SetupOnboardingBanner({ setupStatus }) {
       showIcon
       banner
       className="sva-setup-banner"
-      message="配置大模型，开启量化自动研究"
+      message="量化自动研究尚未配置模型"
       action={
-        <Link to="/setup">
-          <Button type="primary" size="small">打开设置</Button>
-        </Link>
+        <Link to="/setup">配置大模型</Link>
       }
     />
   );
@@ -241,14 +239,19 @@ function ConfigConsoleContent({ open, onClose, isAdmin, userId, embedded }) {
         void qc.invalidateQueries({ queryKey: ["watchlist", userId] });
         void qc.invalidateQueries({ queryKey: ["research", userId] });
         const view = autopilotPresentation(status);
-        setActivation({ type: view.tone === "warning" || view.label === "需关注" ? "warning" : "success", message: `配置已保存 · ${view.label}`, description: view.description });
+        setActivation({
+          type: view.tone === "warning" || view.label === "需关注" ? "warning" : "success",
+          message: `配置已保存 · ${view.label}`,
+          description: view.description,
+          action: view.action,
+        });
       } else {
         message.success("高级设置已保存");
       }
     } catch (e) {
       if (e?.errorFields) return;
       const detail = e?.response || e?.code ? api.getApiErrorMessage(e) : e.message || "请检查配置后重试。";
-      if (saved && startAutomatically) setActivation({ type: "warning", message: "配置已保存，自动启动待重试", description: "再次点击「保存并开启量化自动研究」重试。" });
+      if (saved && startAutomatically) setActivation({ type: "warning", message: "配置已保存，量化自动研究状态待确认", description: detail });
       else message.error(detail);
     } finally {
       setSaving(false);
@@ -298,26 +301,20 @@ function ConfigConsoleContent({ open, onClose, isAdmin, userId, embedded }) {
           children: <Spin spinning={loading}>
         <Form form={form} layout="vertical" size="small">
         <Space direction="vertical" size={24} className="sva-settings-stack">
-          <section className="sva-config-welcome">
-            <Title level={3}>连接大模型</Title>
-            <Paragraph type="secondary">
-              用于研究分析与策略验证；模型调用受当前账户研究预算限制。
-            </Paragraph>
-          </section>
-
           <section className="sva-config-model">
+            <Title level={3}>连接大模型</Title>
             <div className="sva-settings-fields">
-            <Form.Item name="llm_provider" label="大模型供应商" rules={[{ required: true, message: "请选择供应商" }]}>
+            <Form.Item name="llm_provider" label="供应商" rules={[{ required: true, message: "请选择供应商" }]}>
               <Select options={providers.map(({ value, label }) => ({ value, label }))} onChange={changeProvider} />
             </Form.Item>
-            {presetsUnavailable ? <Paragraph type="secondary">供应商列表加载失败，可手动填写接口地址和模型。</Paragraph> : null}
+            {presetsUnavailable ? <Paragraph type="secondary">供应商列表不可用，请填写接口地址和模型。</Paragraph> : null}
             <Form.Item
               name="llm_api_key"
               label="API Key"
               rules={[{ required: !llm?.key_configured, whitespace: true, message: "请填写 API Key" }]}
               extra={llm?.key_configured ? "更换服务地址时需填写新密钥。" : "密钥保存在本机。"}
             >
-              <Input.Password placeholder={llm?.key_configured ? "留空沿用现有密钥" : "粘贴供应商提供的 API Key"} autoComplete="new-password" visibilityToggle={false} />
+              <Input.Password placeholder={llm?.key_configured ? "留空沿用现有密钥" : "供应商密钥"} autoComplete="new-password" visibilityToggle={false} />
             </Form.Item>
             {llmProvider === "custom" ? (
               <>
@@ -325,20 +322,21 @@ function ConfigConsoleContent({ open, onClose, isAdmin, userId, embedded }) {
                   <Input placeholder="https://your-provider.example/v1" autoComplete="off" />
                 </Form.Item>
                 <Form.Item name="llm_model" label="模型名称" rules={[{ required: true, whitespace: true, message: "请填写模型名称" }]}>
-                  <Input placeholder="填写供应商支持的模型 ID" autoComplete="off" />
+                  <Input placeholder="模型 ID" autoComplete="off" />
                 </Form.Item>
               </>
             ) : null}
             </div>
             <div className="sva-settings-primary-action">
-            <Button type="primary" disabled={loading || !integrations || saving} loading={saving && saveMode === "activate"} onClick={() => void save(true)}>
-              保存并开启量化自动研究
-            </Button>
+              <Button type="primary" disabled={loading || !integrations || saving} loading={saving && saveMode === "activate"} onClick={() => void save(true)}>
+                保存并开启量化自动研究
+              </Button>
+              <Text type="secondary">调用计入当前账户的研究预算，结果保存在本机。</Text>
             </div>
-            <Paragraph className="sva-config-note" type="secondary">
-              首次运行会添加示例自选，研究结果保存在本机。
-            </Paragraph>
-            {activation ? <Alert showIcon {...activation} action={activation.type === "success" ? <Button size="small" onClick={() => setTab("runtime")}>查看运行状态</Button> : null} /> : null}
+            {activation ? <Alert showIcon {...activation} action={
+              activation.action === "watchlist" ? <Link to="/" onClick={onClose}>添加自选股</Link> :
+              activation.type === "success" ? <Button size="small" onClick={() => setTab("runtime")}>查看运行状态</Button> : null
+            } /> : null}
           </section>
 
           <Collapse
@@ -348,19 +346,19 @@ function ConfigConsoleContent({ open, onClose, isAdmin, userId, embedded }) {
             items={[{ key: "advanced", label: "高级设置", children: (
               <Space direction="vertical" size={24} className="sva-settings-stack">
           <section className="sva-admin-section sva-settings-group">
-            <Title level={5}>行情来源</Title>
-            <div className="sva-settings-source-state"><Text type="secondary">KlineShare {klineshare?.configured ? "已配置" : "可选"}</Text><Text type="secondary">Tushare {tushare?.configured ? "已配置" : "可选"}</Text></div>
-            <div className="sva-settings-fields sva-settings-fields--inset">
-              <Form.Item name="market_data_provider" label="行情提供商">
-                <Select options={MARKET_OPTIONS.map(({ value, label }) => ({ value, label }))} />
+            <div className="sva-settings-fields">
+              <Form.Item name="market_data_provider" label="行情来源">
+                <Select options={MARKET_OPTIONS.map(({ value, label }) => ({
+                  value, label: integrations?.[value]?.configured ? label + "（已配置）" : label,
+                }))} />
               </Form.Item>
               {marketProvider === "klineshare" ? (
-                <Form.Item name="klineshare_api_key" label="KlineShare Key" extra="留空沿用现有密钥。">
+                <Form.Item name="klineshare_api_key" label="KlineShare Key" extra={klineshare?.configured ? "留空沿用现有密钥。" : null}>
                   <Input.Password placeholder="从 KlineShare 用户中心复制" autoComplete="new-password" visibilityToggle={false} />
                 </Form.Item>
               ) : null}
               {marketProvider === "tushare" ? (
-                <Form.Item name="tushare_token" label="Tushare Token" extra="留空沿用现有密钥。">
+                <Form.Item name="tushare_token" label="Tushare Token" extra={tushare?.configured ? "留空沿用现有密钥。" : null}>
                   <Input.Password placeholder="个人 Token" autoComplete="new-password" visibilityToggle={false} />
                 </Form.Item>
               ) : null}
@@ -382,12 +380,12 @@ function ConfigConsoleContent({ open, onClose, isAdmin, userId, embedded }) {
 
           {isAdmin ? (
             <>
-              <section className="sva-admin-section sva-settings-group"><Text strong>后台公共数据采集</Text><Paragraph className="sva-settings-helper">按计划采集，无需配置模型。</Paragraph><Link to="/data" onClick={onClose}>管理采集计划与资源限额 ↗</Link></section>
+              <section className="sva-admin-section sva-settings-group"><Link to="/data" onClick={onClose}>管理采集计划与资源限额</Link></section>
               <LocalDataDirectory userId={userId} active={advancedActive} />
               <section className="sva-admin-section sva-settings-group">
                 {centerQuery.error ? <Alert type="warning" showIcon message={api.getApiErrorMessage(centerQuery.error)} /> : null}
                 <div className="sva-admin-section__head">
-                  <Text strong>一次性数据维护</Text>
+                  <Text strong>股票列表、新闻与行情缓存</Text>
                   <Button
                     size="small"
                     icon={<ReloadOutlined />}
@@ -395,22 +393,19 @@ function ConfigConsoleContent({ open, onClose, isAdmin, userId, embedded }) {
                     disabled={center?.refresh_running}
                     onClick={() => void refreshDataCenter()}
                   >
-                    {center?.refresh_running ? "后台更新中" : "联网更新一次"}
+                    {center?.refresh_running ? "后台更新中" : "联网更新"}
                   </Button>
                 </div>
-                <Paragraph type="secondary" className="sva-settings-helper">
-                  更新股票列表、新闻和行情缓存。
-                </Paragraph>
                 {startup ? (
                   <Tag color={startup.status === "ok" ? "success" : "warning"}>
                     最近任务：{startup.status || "—"}
                   </Tag>
-                ) : (
-                  <Text type="secondary" style={{ fontSize: 12 }}>尚未更新</Text>
-                )}
+                ) : center ? <Text type="secondary">尚未更新</Text> : null}
                 <Table
                   size="small"
                   className="sva-settings-maintenance-table"
+                  loading={centerQuery.isLoading}
+                  locale={{ emptyText: centerQuery.isError || centerQuery.isLoading ? null : "暂无缓存，可联网更新" }}
                   pagination={false}
                   rowKey="id"
                   dataSource={center?.domains || []}
@@ -419,7 +414,7 @@ function ConfigConsoleContent({ open, onClose, isAdmin, userId, embedded }) {
                     { title: "文件", width: 52, render: (_, r) => r.assets?.files ?? "—" },
                     {
                       title: "更新",
-                      width: 88,
+                      width: 140,
                       ellipsis: true,
                       render: (_, r) => {
                         const t = r.assets?.last_saved_at;
@@ -436,15 +431,15 @@ function ConfigConsoleContent({ open, onClose, isAdmin, userId, embedded }) {
                   <Form.Item
                     name="xueqiu_cookies"
                     label="雪球 Cookie"
-                    extra="需登录验证时可手动填写。"
+                    extra="仅在需要登录验证时填写。"
                   >
                     <Input.TextArea rows={2} placeholder="留空沿用现有 Cookie" />
                   </Form.Item>
                   <Form.Item name="adata_proxy_enabled" label="行情 HTTP 代理" valuePropName="checked">
                     <Switch />
                   </Form.Item>
-                  <Form.Item name="adata_proxy_ip" label="代理 host:port">
-                    <Input placeholder="127.0.0.1:7890" />
+                  <Form.Item name="adata_proxy_ip" label="代理地址（host:port）">
+                    <Input />
                   </Form.Item>
                   <Form.Item name="adata_proxy_url" label="代理池 URL">
                     <Input />
@@ -466,7 +461,7 @@ function ConfigConsoleContent({ open, onClose, isAdmin, userId, embedded }) {
         }, {
           key: "runtime",
           label: "运行日志",
-          children: open && tab === "runtime" ? <SettingsRuntimePanel userId={userId} onNavigate={onClose} /> : null,
+          children: open && tab === "runtime" ? <SettingsRuntimePanel userId={userId} onNavigate={onClose} onSetup={() => setTab("config")} /> : null,
         }]}
       />
     </ConfigSurface>

@@ -113,6 +113,8 @@ class Settings(BaseSettings):
     # Explicit filing lookup/download/interpretation jobs; no automatic model calls.
     enable_earnings: bool = True
     earnings_daily_call_limit: int = Field(default=12, ge=1, le=100)
+    earnings_paddle_url: str = ""
+    earnings_paddle_version: str = Field(default="PP-StructureV3", min_length=1, max_length=80)
     enable_investment_research: bool = True
     investment_research_daily_call_limit: int = Field(default=12, ge=1, le=100)
     # Research runs in a separate persistent worker, never inside API lifespan.

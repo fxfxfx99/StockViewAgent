@@ -179,7 +179,7 @@ def test_background_union_does_not_create_default_holdings(tmp_path):
 
     assert watchlist_store.load_all_symbols_union() == []
     assert not (tmp_path / "watchlists").exists()
-    assert watchlist_store.load_symbols(1) == list(watchlist_store.DEFAULT_SYMBOLS)
+    assert watchlist_store.load_symbols(1) == []
     assert (tmp_path / "watchlists" / "1.json").exists()
 
 

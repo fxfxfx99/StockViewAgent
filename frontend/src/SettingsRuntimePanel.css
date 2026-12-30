@@ -1,21 +1,15 @@
 .sva-settings-runtime {
   display: flex;
   flex-direction: column;
-  gap: var(--sva-space-6);
+  gap: var(--sva-space-4);
   min-width: 0;
   font-size: var(--sva-font-base);
   line-height: var(--sva-line-height);
 }
 
-.sva-settings-runtime:empty { display: none; }
-.sva-settings-runtime .sva-autopilot-status--compact {
-  padding: var(--sva-settings-padding);
-  border: 1px solid var(--sva-separator);
-  border-radius: 9px;
-  background: var(--sva-surface);
-}
+.sva-settings-runtime .sva-autopilot-status--compact { padding: 0; }
 .sva-settings-runtime .sva-autopilot-status__actions { margin-left: auto; }
-.sva-settings-runtime .runtime-log--card { margin: 0; border-radius: 9px; }
+.sva-settings-runtime > a { font-size: var(--sva-font-sm); }
 .sva-settings-runtime .runtime-log__summary {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
+import { useCallback, useEffect, useRef, useState, Suspense } from "react";
 import { useAuth } from "./AuthContext.jsx";
 import { Link } from "react-router-dom";
 import dayjs from "dayjs";
 import {
   Layout,
-  Card,
   Alert,
   App as AntApp,
   Spin,
@@ -23,7 +22,7 @@ import WatchlistSidebar from "./WatchlistSidebar.jsx";
 import { ConfigConsoleButton } from "./ConfigConsole.jsx";
 import AppToolbar from "./AppToolbar.jsx";
 import "./MarketWorkspace.css";
-import { useIsFetching, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 const { Content } = Layout;
 
 const SIDEBAR_KEY = "sva_watch_sider_collapsed";
@@ -48,10 +47,11 @@ function PanelSuspense({ children }) {
   );
 }
 
-function securityLabel(symbol, profile) {
-  const sym = String(symbol || "").trim().toUpperCase();
-  const name = String(profile?.name || "").trim();
-  return name && name !== sym ? `${name}（${sym}）` : sym;
+function panelLabel(full, short) {
+  return <>
+    <span className="market-tab-long">{full}</span>
+    <span className="market-tab-short" aria-hidden="true">{short}</span>
+  </>;
 }
 
 function normalizeSymbolCandidate(raw) {
@@ -108,12 +108,16 @@ export default function App() {
   });
 
   const focusSymbol = chartSymbol ?? symbols[0] ?? "";
-  const klineBusy = useIsFetching({ queryKey: qk.kline(focusSymbol, KLINE_RANGE, klineInterval) }) > 0;
-  const focusSecurityLabel = useMemo(
-    () => securityLabel(focusSymbol, watchProfiles[focusSymbol]),
-    [focusSymbol, watchProfiles]
-  );
-  const focusName = watchProfiles[focusSymbol]?.name || focusSymbol || "选择一只股票";
+  const emptyWatchlist = !focusSymbol;
+  const klineQuery = useQuery({
+    queryKey: qk.kline(focusSymbol, KLINE_RANGE, klineInterval),
+    queryFn: () => api.getKline(focusSymbol, KLINE_RANGE, klineInterval),
+    enabled: Boolean(focusSymbol) && !bootLoading,
+    staleTime: 60_000,
+  });
+  const focusName = watchProfiles[focusSymbol]?.name || priceContext?.[focusSymbol]?.name
+    || klineQuery.data?.metrics?.name || focusSymbol;
+  const focusSecurityLabel = focusName !== focusSymbol ? `${focusName}（${focusSymbol}）` : focusSymbol;
   const focusMarket = { SS: "沪市 A 股", SZ: "深市 A 股", BJ: "北交所 A 股" }[focusSymbol.split(".")[1]] || "A 股";
 
   useEffect(() => {
@@ -335,12 +339,12 @@ export default function App() {
   };
 
   const panels = [
-    { key: "current-research", label: "当前研究", children: <PanelSuspense><LazyPanels.StockResearchContextLazy key={`${user?.id}:${focusSymbol}`} symbol={focusSymbol} /></PanelSuspense> },
-    { key: "features", label: "个股特征库", children: <PanelSuspense><LazyPanels.StockFeaturesPanelLazy key={`${user?.id}:${focusSymbol}`} symbol={focusSymbol} /></PanelSuspense> },
-    { key: "financial", label: "财务图表", children: <PanelSuspense><LazyPanels.StockFinancialPanelLazy key={`${user?.id}:${focusSymbol}`} symbol={focusSymbol} /></PanelSuspense> },
+    { key: "current-research", label: panelLabel("当前研究", "研究"), children: <PanelSuspense><LazyPanels.StockResearchContextLazy key={`${user?.id}:${focusSymbol}`} symbol={focusSymbol} /></PanelSuspense> },
+    { key: "features", label: panelLabel("个股特征库", "特征"), children: <PanelSuspense><LazyPanels.StockFeaturesPanelLazy key={`${user?.id}:${focusSymbol}`} symbol={focusSymbol} /></PanelSuspense> },
+    { key: "financial", label: panelLabel("财务图表", "财务"), children: <PanelSuspense><LazyPanels.StockFinancialPanelLazy key={`${user?.id}:${focusSymbol}`} symbol={focusSymbol} /></PanelSuspense> },
     {
       key: "decision",
-      label: "决策分析",
+      label: panelLabel("决策分析", "决策"),
       children: <PanelSuspense>
         <LazyPanels.TransactionAgentPanelLazy
           key={`${focusSymbol}:${asOf || ""}`}
@@ -365,41 +369,32 @@ export default function App() {
     },
     {
       key: "news",
-      label: "新闻与财报",
+      label: panelLabel("新闻与财报", "新闻财报"),
       children: <PanelSuspense>
         <LazyPanels.NewsInterpretationPanelLazy key={focusSymbol} symbol={focusSymbol} displayName={focusSecurityLabel} />
       </PanelSuspense>,
     },
     {
       key: "discussion",
-      label: "市场讨论",
+      label: panelLabel("市场讨论", "讨论"),
       children: <PanelSuspense>
         <LazyPanels.XueqiuCommentsPanelLazy key={`${user?.id}:${focusSymbol}`} symbol={focusSymbol} displayName={focusSecurityLabel} />
       </PanelSuspense>,
     },
     {
       key: "company",
-      label: "公司资料",
-      children: <Card
-        size="small"
-        variant="borderless"
-        className="ex-section-card sva-panel"
-        extra={<Button type="text" size="small" icon={<ReloadOutlined />}
-          loading={profilesRefreshing || profilesLoading}
-          onClick={() => void refreshWatchProfilesAll()}>刷新</Button>}
-      >
-        <WatchlistProfilePanel
-          key={focusSymbol}
-          symbols={symbols}
-          profiles={watchProfiles}
-          loading={profilesLoading}
-          refreshing={profilesRefreshing}
-          onRefreshAll={refreshWatchProfilesAll}
-          onProfilesUpdate={setWatchProfiles}
-          singleSymbol={focusSymbol}
-          embedded
-        />
-      </Card>,
+      label: panelLabel("公司资料", "资料"),
+      children: <WatchlistProfilePanel
+        key={focusSymbol}
+        symbols={symbols}
+        profiles={watchProfiles}
+        loading={profilesLoading}
+        refreshing={profilesRefreshing}
+        onRefreshAll={refreshWatchProfilesAll}
+        onProfilesUpdate={setWatchProfiles}
+        singleSymbol={focusSymbol}
+        embedded
+      />,
     },
   ];
 
@@ -411,7 +406,7 @@ export default function App() {
         user={user}
         authRequired={authRequired}
         onLogout={logout}
-        leadingAction={isCompact ? <Button type="text" icon={<MenuUnfoldOutlined />}
+        leadingAction={isCompact && !emptyWatchlist ? <Button type="text" icon={<MenuUnfoldOutlined />}
           aria-label="打开自选股" aria-expanded={mobileWatchlistOpen}
           onClick={() => setMobileWatchlistOpen(true)} /> : null}
       />
@@ -419,11 +414,13 @@ export default function App() {
       {bootLoading ? (
         <div className="sva-boot"><Spin size="large" aria-label="加载工作区" /></div>
       ) : (
-        <div className={`market-shell${siderCollapsed ? " is-sidebar-collapsed" : ""}`}>
+        <div className={`market-shell${emptyWatchlist ? " is-empty" : siderCollapsed ? " is-sidebar-collapsed" : ""}`}>
           <WatchlistSidebar
-            collapsed={siderCollapsed}
+            standalone={emptyWatchlist}
+            loadError={watchlistError}
+            collapsed={siderCollapsed && !emptyWatchlist}
             onCollapsedChange={setCollapsed}
-            mobile={isCompact}
+            mobile={isCompact && !emptyWatchlist}
             mobileOpen={mobileWatchlistOpen}
             onMobileClose={() => setMobileWatchlistOpen(false)}
             symbols={symbols}
@@ -439,6 +436,7 @@ export default function App() {
             stockOptions={stockOptions}
             fetchStockOptions={fetchStockOptions}
             selectedSymbol={focusSymbol}
+            selectedName={focusName}
             onSelectSymbol={(sym) => { setChartSymbol(sym); setMobileWatchlistOpen(false); }}
             onAddFromSearch={addFromSearch}
             onRemoveSymbol={removeSymbol}
@@ -447,54 +445,47 @@ export default function App() {
             reloadWatchlist={refetchWatchlist}
           />
 
-          <Content className="market-main">
+          {(!emptyWatchlist || authError || error || watchlistError) && <Content className="market-main">
             {authError ? <Alert type="error" showIcon message={authError}
               action={<Button size="small" onClick={() => void refreshMe()}>重新连接</Button>}
               className="market-alert" /> : null}
             {error || watchlistError ? <Alert type="error" showIcon message={error || watchlistError}
               closable onClose={() => setError("")} className="market-alert" /> : null}
 
-            <div className="market-workspace">
-              {focusSymbol ? <div className="market-security-toolbar">
+            {focusSymbol && <div className="market-workspace">
+              <div className="market-security-toolbar">
                 <div className="market-security-heading">
                   <h1 title={focusName}>{focusName}</h1>
-                  <p>{focusSymbol ? <><span>{focusSymbol}</span><span aria-hidden="true"> · </span>{focusMarket}</> : "添加自选股以查看行情"}</p>
+                  <p>{focusName !== focusSymbol && <><span>{focusSymbol}</span> · </>}{focusMarket}</p>
                 </div>
                 <div className="market-chart-actions">
-                  {focusSymbol ? <Link className="ant-btn ant-btn-default" to={`/replay?symbol=${encodeURIComponent(focusSymbol)}`}>K线复盘</Link> : null}
-                  <div className="market-periods" role="group" aria-label="K线周期">
-                    {KLINE_INTERVALS.map((opt) => <button key={opt.value} type="button"
-                      aria-pressed={klineInterval === opt.value}
-                      className={klineInterval === opt.value ? "is-active" : ""}
-                      onClick={() => setKlineInterval(opt.value)}>{opt.label}</button>)}
-                  </div>
-                  <Button type="text" icon={<ReloadOutlined />} loading={klineBusy}
+                  <Link className="ant-btn ant-btn-default" to={`/replay?symbol=${encodeURIComponent(focusSymbol)}`}>K线复盘</Link>
+                  <Button type="text" icon={<ReloadOutlined />} loading={klineQuery.isFetching} aria-label="刷新行情"
                     disabled={!focusSymbol} onClick={() => klineRef.current?.refresh?.()}>刷新</Button>
-                  <Button type="text" icon={<DownloadOutlined />} disabled={!focusSymbol}
+                  <Button type="text" icon={<DownloadOutlined />} disabled={!klineQuery.data?.candles?.length}
                     onClick={() => klineRef.current?.download?.()} aria-label="导出 K 线 CSV">导出</Button>
                 </div>
-              </div> : null}
-
-              {focusSymbol ? <>
-                <section className="market-chart-section" aria-label={`${focusSecurityLabel}行情`}>
-                  <PanelSuspense>
-                    <LazyPanels.StockKlinePanelLazy
-                      ref={klineRef} symbol={focusSymbol} embedded hideChrome
-                      chartHeight={isCompact ? 380 : 420}
-                      displayName={focusSecurityLabel} range={KLINE_RANGE} interval={klineInterval} highlightDate={asOf}
-                    />
-                  </PanelSuspense>
-                </section>
-                <Tabs key={user?.id || "guest"} className="market-analysis-tabs" defaultActiveKey="current-research"
-                  destroyOnHidden={false} items={panels} aria-label="个股研究内容" />
-              </> : <div className="market-empty-workspace">
-                <MenuUnfoldOutlined aria-hidden="true" />
-                <h1>添加自选股</h1>
-                <p>搜索名称或代码，加入自选。</p>
-                {isCompact ? <Button type="primary" onClick={() => setMobileWatchlistOpen(true)}>添加自选股</Button> : null}
-              </div>}
-            </div>
-          </Content>
+              </div>
+              <section className="market-chart-section" aria-label={`${focusSecurityLabel}行情`}>
+                <PanelSuspense>
+                  <LazyPanels.StockKlinePanelLazy
+                    ref={klineRef} symbol={focusSymbol} embedded hideChrome
+                    klineQuery={klineQuery}
+                    chartHeight={isCompact ? 380 : 420}
+                    intervalControl={<div className="market-periods" role="group" aria-label="K线周期">
+                      {KLINE_INTERVALS.map((opt) => <button key={opt.value} type="button"
+                        aria-pressed={klineInterval === opt.value}
+                        className={klineInterval === opt.value ? "is-active" : ""}
+                        onClick={() => setKlineInterval(opt.value)}>{opt.label}</button>)}
+                    </div>}
+                    displayName={focusSecurityLabel} range={KLINE_RANGE} interval={klineInterval} highlightDate={asOf}
+                  />
+                </PanelSuspense>
+              </section>
+              <Tabs key={user?.id || "guest"} className="market-analysis-tabs" defaultActiveKey="current-research"
+                destroyOnHidden={false} items={panels} aria-label="个股研究内容" />
+            </div>}
+          </Content>}
         </div>
       )}
     </Layout>

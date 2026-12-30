@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import settings
 from app.deps.auth import get_current_user
-from app.services import earnings as service
+from app.services import earnings as service, earnings_compare
 from app.storage import earnings_store as store
 from app.storage.users_store import UserRecord
 
@@ -64,6 +64,37 @@ def refresh(body: RefreshBody, user: User):
 def detail(report_id: str, user: User):
     _report(report_id)
     return service.report_detail(user.id, report_id)
+
+
+@router.get("/{report_id}/excerpts")
+def excerpts(report_id: str, user: User, q: str = Query(default="", max_length=200)):
+    return _call(service.get_excerpts, _report(report_id), q)
+
+
+@router.get("/{report_id}/comparison")
+def comparison(report_id: str, user: User):
+    return _call(service.comparison, user.id, _report(report_id))
+
+
+@router.post("/{report_id}/comparison", status_code=202)
+def prepare_comparison(report_id: str, user: User):
+    report = _report(report_id)
+    _worker()
+    report_ids = [row["id"] for row in _call(earnings_compare.periods, report)]
+    return service.public_job(_call(store.enqueue, user.id, report["symbol"], "compare",
+                                    report_id=report_id, report_ids=report_ids))
+
+
+@router.post("/{report_id}/deep-analysis", status_code=202)
+def deep_analysis(report_id: str, body: AnalyzeBody, user: User):
+    from app.services import earnings_analysis
+    report = _report(report_id)
+    _worker()
+    report_ids = [row["id"] for row in _call(earnings_compare.periods, report)]
+    if not earnings_analysis.get_model_status(user.id)["configured"]:
+        raise HTTPException(409, "请先配置当前账户的大模型")
+    return service.public_job(_call(store.enqueue, user.id, report["symbol"], "deep", report_id=report_id,
+                                    report_ids=report_ids, focus=body.focus))
 
 
 @router.post("/{report_id}/prepare", status_code=202)

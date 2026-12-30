@@ -37,7 +37,7 @@ export function autopilotPresentation(status) {
   if (!status) return { label: "正在准备", tone: "processing", description: "读取状态…", action: null };
   const phases = {
     waiting_llm: ["待配置", "warning", "配置大模型后开始研究。", "setup"],
-    waiting_watchlist: ["需关注", "warning", "添加 A 股自选后继续。", null],
+    waiting_watchlist: ["需关注", "warning", "请先添加 A 股自选。", "watchlist"],
     collecting: ["正在准备", "processing", "整理历史行情后开始研究。", "research"],
     researching: ["运行中", "processing", "验证候选策略并记录结果。", "research"],
     observing: ["运行中", "success", "积累模拟记录，达标后更新策略。", "research"],

@@ -52,14 +52,20 @@ export function strategyRagPayload(values) {
   return { enabled: Boolean(values.enabled), top_k, max_age_days, include_builtin: Boolean(values.include_builtin), prefer_recent: Boolean(values.prefer_recent) };
 }
 
+function retrievalCount(value) {
+  if (value == null || value === "") return null;
+  const count = Number(value);
+  return Number.isInteger(count) && count >= 0 ? count : null;
+}
+
 export function strategyRetrievalSummary(metadata) {
   if (!metadata) return null;
   return {
     version: metadata.knowledge_version || "—",
-    retrieved: Number(metadata.retrieved_count || 0),
-    candidates: Number(metadata.candidate_count || 0),
-    stale: Number(metadata.stale_count || 0),
-    afterCutoff: Number(metadata.excluded_after_cutoff_count || 0),
+    retrieved: retrievalCount(metadata.retrieved_count),
+    candidates: retrievalCount(metadata.candidate_count),
+    stale: retrievalCount(metadata.stale_count),
+    afterCutoff: retrievalCount(metadata.excluded_after_cutoff_count),
     asOf: metadata.as_of || metadata.retrieved_at || null,
   };
 }

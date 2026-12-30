@@ -40,7 +40,7 @@ export function ThemeModeProvider({ children }) {
 
   return (
     <ThemeModeContext.Provider value={ctx}>
-      <ConfigProvider locale={zhCN} theme={antTheme}>
+      <ConfigProvider locale={zhCN} theme={antTheme} wave={{ disabled: true }} button={{ autoInsertSpace: false }}>
         <AntApp component={false}>{children}</AntApp>
       </ConfigProvider>
     </ThemeModeContext.Provider>

@@ -55,6 +55,7 @@ test("manual stock entry normalizes canonical A-share codes without guessing unk
   assert.equal(normalizeTrackingSymbol(" 600519.sh "), "600519.SS");
   assert.equal(normalizeTrackingSymbol("000001"), "000001.SZ");
   assert.equal(normalizeTrackingSymbol("830799"), "830799.BJ");
+  assert.equal(normalizeTrackingSymbol("920001"), "920001.BJ");
   assert.equal(normalizeTrackingSymbol("600519"), "600519.SS");
   for (const value of ["股票", "AAPL", "123456", "600519.US", "javascript:600519.SS"]) assert.equal(normalizeTrackingSymbol(value), "");
 });

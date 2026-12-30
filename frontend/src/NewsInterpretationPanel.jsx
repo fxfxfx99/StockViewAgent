@@ -3,8 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
   Button,
-  Card,
-  Empty,
   Pagination,
   Segmented,
   Select,
@@ -28,8 +26,8 @@ export default function NewsInterpretationPanel({ symbol, displayName }) {
   const { user } = useAuth();
   const [section, setSection] = useState("news");
   if (!symbol) return null;
-  return <div><Segmented aria-label="新闻与财报内容" value={section} onChange={setSection} options={[{ value: "news", label: "新闻" }, { value: "earnings", label: "财报季" }]} style={{ marginBottom: 16 }} />
-    {section === "news" ? <NewsContent key={`${user?.id}:${symbol}`} symbol={symbol} /> : <Card size="small" variant="borderless" className="ex-section-card sva-panel sva-news-panel"><Suspense fallback={<div style={{ padding: 32, textAlign: "center" }}><Spin aria-label="加载财报季" /></div>}><EarningsReportsPanel symbol={symbol} displayName={displayName} /></Suspense></Card>}
+  return <div><Segmented aria-label="新闻与财报内容" value={section} onChange={setSection} options={[{ value: "news", label: "新闻" }, { value: "earnings", label: "财报季" }]} style={{ marginBottom: 10 }} />
+    {section === "news" ? <NewsContent key={`${user?.id}:${symbol}`} symbol={symbol} /> : <Suspense fallback={<div style={{ padding: 32, textAlign: "center" }}><Spin aria-label="加载财报季" /></div>}><EarningsReportsPanel symbol={symbol} displayName={displayName} /></Suspense>}
   </div>;
 }
 
@@ -68,8 +66,6 @@ function NewsContent({ symbol }) {
         message.info(result?.message || "暂无未解读新闻");
       } else if (kind === "analyze") {
         message.success(`已解读 ${result.analyzed} 条`);
-      } else {
-        message.info(newsSyncNotice(result));
       }
     } catch (error) {
       message.error(api.getApiErrorMessage(error));
@@ -79,36 +75,7 @@ function NewsContent({ symbol }) {
   if (!symbol) return null;
 
   return (
-    <Card
-      size="small"
-      variant="borderless"
-      className="ex-section-card sva-panel sva-news-panel"
-      extra={
-        <Space wrap size={6}>
-          <Button
-            size="small"
-            disabled={busy}
-            loading={analyze.isPending}
-            onClick={() => void run("analyze")}
-            title="每批解读约需数分钟"
-          >
-            解读（{api.NEWS_ANALYSIS_BATCH_SIZE} 条/批）
-          </Button>
-          <Button
-            size="small"
-            type="primary"
-            ghost
-            disabled={busy}
-            loading={sync.isPending}
-            onClick={() => void run("sync")}
-          >
-            采集新闻
-          </Button>
-          <Button size="small" loading={news.isFetching} onClick={() => news.refetch()}>读取归档</Button>
-        </Space>
-      }
-    >
-      {sync.data ? <Alert type="info" showIcon message={newsSyncNotice(sync.data)} style={{ marginBottom: 12 }} /> : null}
+    <section className="sva-news-panel" aria-label="新闻解读">
       <div className="sva-news-toolbar">
         <div className="sva-news-toolbar__left">
           <Segmented
@@ -123,12 +90,11 @@ function NewsContent({ symbol }) {
               setPage(1);
             }}
           />
-          <Text type="secondary">
-            {scope === "pending" ? "近30天 · " : ""}
-            {news.data?.total || 0} 条
-          </Text>
+          {news.data?.total > 0 && <Text type="secondary">
+            {scope === "pending" ? "近 30 天 · " : ""}{news.data.total} 条
+          </Text>}
         </div>
-        <Select
+        {news.data?.total > 1 && <Select
           size="small"
           value={sort}
           onChange={(value) => {
@@ -142,9 +108,31 @@ function NewsContent({ symbol }) {
             },
             { value: "latest", label: "发布时间优先" },
           ]}
-          className="sva-news-sort"
-        />
+          aria-label="新闻排序" className="sva-news-sort"
+        />}
+        <Space wrap size={6}>
+          <Button
+            size="small"
+            disabled={busy}
+            loading={analyze.isPending}
+            onClick={() => void run("analyze")}
+          >
+            解读（{api.NEWS_ANALYSIS_BATCH_SIZE} 条/批）
+          </Button>
+          <Button
+            size="small"
+            type="primary"
+            ghost
+            disabled={busy}
+            loading={sync.isPending}
+            onClick={() => void run("sync")}
+          >
+            采集新闻
+          </Button>
+          <Button size="small" loading={news.isFetching} onClick={() => news.refetch()}>刷新归档</Button>
+        </Space>
       </div>
+      {sync.data ? <Alert type="info" showIcon message={newsSyncNotice(sync.data)} style={{ marginBottom: 12 }} /> : null}
 
       {news.error ? (
         <Alert
@@ -159,15 +147,15 @@ function NewsContent({ symbol }) {
         <div className="news-stack">
           {news.data?.items?.length ? (
             news.data.items.map((item) => <NewsImpactCard key={item.id} item={item} symbol={symbol} />)
-          ) : !news.isPending ? (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={
-                scope === "pending"
-                  ? "近 30 天暂无待解读新闻。"
-                  : "暂无解读，可查看「待解读」。"
-              }
-            />
+          ) : !news.isPending && !news.isError ? (
+            <p className="sva-news-empty">
+              {scope === "pending" ? "近 30 天暂无待解读新闻" : <>
+                暂无相关解读
+                <Button type="link" size="small" onClick={() => { setScope("pending"); setPage(1); }}>
+                  查看待解读新闻
+                </Button>
+              </>}
+            </p>
           ) : null}
         </div>
       </Spin>
@@ -183,6 +171,6 @@ function NewsContent({ symbol }) {
           className="sva-news-pager"
         />
       ) : null}
-    </Card>
+    </section>
   );
 }

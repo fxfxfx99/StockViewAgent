@@ -126,6 +126,7 @@ export function buildCandleVolumeChartOption({
   indicatorSettings,
   volumeInLegend = true,
   layout = "main",
+  baseHeight,
   compact = false,
   timeZone = "Asia/Shanghai",
   legendExtra = [],
@@ -167,7 +168,7 @@ export function buildCandleVolumeChartOption({
   const indices = Array.from({ length: count + 1 }, (_, index) => index);
   const legendItems = ["K线", ...overlays.map((line) => line.name),
     ...(volumeInLegend ? subplots.flatMap((sub) => sub.legend) : []), ...legendExtra];
-  const referenceHeight = getKlineChartHeight(mini ? 330 : 520, preferences);
+  const referenceHeight = getKlineChartHeight(baseHeight ?? (mini ? 330 : 520), preferences);
   const top = mini ? 32 : 38;
   const bottom = mini ? 32 : 62;
   const gap = mini ? 24 : 32;

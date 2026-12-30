@@ -82,18 +82,16 @@ function CompanyTextBox({ multiline, children }) {
 function SectionFreshness({ data, field }) {
   if (!data) return null;
   const fetchedAt = data.section_fetched_at?.[field];
+  const cached = data.stale_fields?.includes(field);
+  if (!fetchedAt && !cached) return null;
   return (
     <Text type="secondary" style={{ marginLeft: 8, fontSize: 13 }}>
-      采集于 {fetchedAt ? formatXueqiuTime(fetchedAt) : "时间未知"}
-      {data.stale_fields?.includes(field) ? " · 缓存" : ""}
+      {[fetchedAt && `采集于 ${formatXueqiuTime(fetchedAt)}`, cached && "缓存"].filter(Boolean).join(" · ")}
     </Text>
   );
 }
 
-function FeedList({ items, emptyText, sourceLabel }) {
-  if (!items?.length) {
-    return <Text type="secondary">{emptyText}</Text>;
-  }
+function FeedList({ items, sourceLabel }) {
   return (
     <List
       className="ex-xueqiu-feed-list"
@@ -225,6 +223,14 @@ export default function WatchlistProfilePanel({
   const needsConnection = authStatus === "missing" || authStatus === "expired";
   const err = p.fetch_error;
   const xueqiuLoading = xueqiuPending && !hasCompanyData;
+  const refreshStatus = [
+    xueqiuData?.auto_refresh_enabled === true && (xueqiuData.refresh_interval_sec > 0
+      ? `每 ${Math.round(xueqiuData.refresh_interval_sec / 60)} 分钟自动更新` : "自动更新已开启"),
+    xueqiuData?.auto_refresh_enabled === false && "自动更新已关闭",
+    xueqiuData?.fetched_at && `最近更新 ${formatXueqiuTime(xueqiuData.fetched_at)}`,
+    xueqiuData?.status === "stale" && "缓存数据",
+    xueqiuData && xueqiuFetching && "检查更新中…",
+  ].filter(Boolean).join(" · ");
 
   return (
     <div style={{ marginTop: embedded ? 0 : 20 }}>
@@ -237,33 +243,28 @@ export default function WatchlistProfilePanel({
             message={api.getApiErrorMessage(stockDetailError || xueqiuError)}
           />
         ) : null}
-        <Space wrap style={{ marginBottom: 16 }}>
-          {!embedded ? <Text strong>{securityLabel(sym, { ...p, name: merged.name || p.name })}</Text> : null}
-          {sources.company ? <Tag color="blue">{sources.company}</Tag> : null}
-          {p.manual_fields?.length ? <Tag color="purple">含手动补充</Tag> : null}
-          {AUTH_LABELS[authStatus] ? (
-            <Tag color={authStatus === "connected" ? "cyan" : authStatus === "expired" ? "orange" : "default"}>
-              {AUTH_LABELS[authStatus]}
-            </Tag>
-          ) : null}
-          {needsConnection ? <RouterLink to="/setup">{authStatus === "expired" ? "更新雪球连接" : "连接雪球"}</RouterLink> : null}
-          {err ? (
-            <Tag color="orange" title={err}>
-              东财 F10：{err.length > 24 ? `${err.slice(0, 24)}…` : err}
-            </Tag>
-          ) : null}
-        </Space>
+        {(!embedded || sources.company || p.manual_fields?.length > 0 || AUTH_LABELS[authStatus] || err) && (
+          <Space wrap style={{ display: "flex", marginBottom: 12 }}>
+            {!embedded ? <Text strong>{securityLabel(sym, { ...p, name: merged.name || p.name })}</Text> : null}
+            {sources.company ? <Tag color="blue">{sources.company}</Tag> : null}
+            {p.manual_fields?.length ? <Tag color="purple">含手动补充</Tag> : null}
+            {AUTH_LABELS[authStatus] ? (
+              <Tag color={authStatus === "connected" ? "cyan" : authStatus === "expired" ? "orange" : "default"}>
+                {AUTH_LABELS[authStatus]}
+              </Tag>
+            ) : null}
+            {needsConnection ? <RouterLink to="/setup">{authStatus === "expired" ? "更新雪球连接" : "连接雪球"}</RouterLink> : null}
+            {err ? (
+              <Tag color="orange" title={err}>
+                东财 F10：{err.length > 24 ? `${err.slice(0, 24)}…` : err}
+              </Tag>
+            ) : null}
+          </Space>
+        )}
 
-        {xueqiuData ? (
-          <Paragraph type="secondary" style={{ marginBottom: 16, fontSize: 13 }}>
-            {xueqiuData.auto_refresh_enabled
-              ? `每 ${Math.round((xueqiuData.refresh_interval_sec || 900) / 60)} 分钟自动更新`
-              : "自动更新已关闭"}
-            {xueqiuData.fetched_at ? ` · 最近更新：${formatXueqiuTime(xueqiuData.fetched_at)}` : " · 等待首次更新"}
-            {xueqiuData.status === "stale" ? " · 缓存数据" : ""}
-            {xueqiuFetching ? " · 检查更新中…" : ""}
-          </Paragraph>
-        ) : null}
+        {refreshStatus && <Paragraph type="secondary" style={{ marginBottom: 12, fontSize: 13 }}>
+          {refreshStatus}
+        </Paragraph>}
 
         {needsConnection && xueqiuData?.auth_message ? (
           <Paragraph type="secondary" style={{ marginBottom: 16, fontSize: 13 }}>
@@ -291,20 +292,20 @@ export default function WatchlistProfilePanel({
           />
         ) : null}
 
-        <Space wrap style={{ marginBottom: 16 }}>
+        <Space wrap style={{ display: "flex", marginBottom: 12 }}>
+          {!hasCompanyData && !stockDetailLoading && !loading && !xueqiuLoading && <Text type="secondary">暂无公司资料</Text>}
           <Button size="small" icon={<EditOutlined />} onClick={openEdit}>
-            编辑资料
+            {hasCompanyData ? "编辑资料" : "补充资料"}
           </Button>
-          {!embedded ? <Button
+          <Button
             size="small"
-            type="primary"
-            ghost
+            type="text"
             icon={<ReloadOutlined />}
-            loading={refreshing || xueqiuFetching}
+            loading={refreshing || loading || xueqiuFetching}
             onClick={onRefreshAll}
           >
             刷新资料
-          </Button> : null}
+          </Button>
           {(stockDetailLoading || loading) && !hasCompanyData ? (
             <Text type="secondary">公司资料加载中…</Text>
           ) : null}
@@ -315,48 +316,47 @@ export default function WatchlistProfilePanel({
           ) : null}
         </Space>
 
-        <div style={{ marginBottom: 8 }}>
-          <Text strong>基本信息</Text>
-          <SectionFreshness data={xueqiuData} field="company" />
-        </div>
-        <Descriptions column={1} size="small" bordered styles={{ label: { width: 108 } }}>
-          <Descriptions.Item label="行业">
-            <CompanyTextBox multiline={false}>
-              <Text style={{ whiteSpace: "pre-wrap" }}>{merged.industry || "—"}</Text>
-            </CompanyTextBox>
-          </Descriptions.Item>
-          <Descriptions.Item label="企业全称">
-            <CompanyTextBox multiline={false}>
-              <Text style={{ whiteSpace: "pre-wrap" }}>{merged.org_name || "—"}</Text>
-            </CompanyTextBox>
-          </Descriptions.Item>
-          <Descriptions.Item label="简介">
-            <CompanyTextBox multiline>
-              <Paragraph
-                style={{ margin: 0, whiteSpace: "pre-wrap" }}
-                ellipsis={{ rows: 4, expandable: true, symbol: "展开" }}
-              >
-                {merged.intro || "—"}
-              </Paragraph>
-            </CompanyTextBox>
-          </Descriptions.Item>
-        </Descriptions>
-
-        <div className="ex-xueqiu-section">
-          <Text strong>最近大事</Text>
-          <SectionFreshness data={xueqiuData} field="major_events" />
-          <div className="ex-xueqiu-section-body">
-            <FeedList items={majorEvents} emptyText="暂无最近大事" sourceLabel={sources.major_events} />
+        {hasCompanyData ? <>
+          <div style={{ marginBottom: 8 }}>
+            <Text strong>基本信息</Text>
+            <SectionFreshness data={xueqiuData} field="company" />
           </div>
-        </div>
+          <Descriptions column={1} size="small" styles={{ label: { width: 96 } }}>
+            <Descriptions.Item label="行业">
+              <CompanyTextBox multiline={false}>
+                <Text style={{ whiteSpace: "pre-wrap" }}>{merged.industry || "—"}</Text>
+              </CompanyTextBox>
+            </Descriptions.Item>
+            <Descriptions.Item label="企业全称">
+              <CompanyTextBox multiline={false}>
+                <Text style={{ whiteSpace: "pre-wrap" }}>{merged.org_name || "—"}</Text>
+              </CompanyTextBox>
+            </Descriptions.Item>
+            <Descriptions.Item label="简介">
+              <CompanyTextBox multiline>
+                <Paragraph
+                  style={{ margin: 0, whiteSpace: "pre-wrap" }}
+                  ellipsis={{ rows: 4, expandable: true, symbol: "展开" }}
+                >
+                  {merged.intro || "—"}
+                </Paragraph>
+              </CompanyTextBox>
+            </Descriptions.Item>
+          </Descriptions>
+        </> : null}
 
-        <div className="ex-xueqiu-section">
-          <Text strong>新闻</Text>
-          <SectionFreshness data={xueqiuData} field="news" />
-          <div className="ex-xueqiu-section-body">
-            <FeedList items={xueqiuNews} emptyText="暂无个股新闻" sourceLabel={sources.news} />
+        {[
+          { field: "major_events", title: "最近大事", items: majorEvents },
+          { field: "news", title: "新闻", items: xueqiuNews },
+        ].filter(({ items }) => items.length).map(({ field, title, items }) => (
+          <div className="ex-xueqiu-section" key={field}>
+            <Text strong>{title}</Text>
+            <SectionFreshness data={xueqiuData} field={field} />
+            <div className="ex-xueqiu-section-body">
+              <FeedList items={items} sourceLabel={sources[field]} />
+            </div>
           </div>
-        </div>
+        ))}
       </Spin>
 
       <Modal

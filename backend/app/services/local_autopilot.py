@@ -3,17 +3,14 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 import json
-import os
 import re
 import time
-import uuid
 
 from app.config import settings
 from app.security.user_context import current_user_id
 from app.services.market_time import SHANGHAI_TZ
 from app.storage import research_store as store, users_store, watchlist_store
 
-DEFAULT_SYMBOLS = watchlist_store.DEFAULT_SYMBOLS
 REPAIR_COOLDOWN_SECONDS = 3600
 _A_SHARE = re.compile(r"^\d{6}\.(SS|SZ|BJ)$")
 _ACTIVE = {"queued", "running", "retry"}
@@ -42,24 +39,9 @@ def initialize_user(user_id):
     """Never overwrite an existing list, including an intentionally empty one."""
     if not settings.enable_research_worker:
         return
-    path = settings.data_dir / "watchlists" / f"{int(user_id)}.json"
     if int(user_id) == 1:
         watchlist_store.migrate_legacy_watchlist_for_admin(1)
-    seeded = False
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.parent / f".autopilot-{uuid.uuid4().hex}.tmp"
-        try:
-            temporary.write_text(json.dumps({"symbols": list(DEFAULT_SYMBOLS)}, ensure_ascii=False))
-            try:
-                # Atomic creation without replacement protects a concurrent clear.
-                os.link(temporary, path)
-                seeded = True
-            except FileExistsError:
-                pass
-        finally:
-            temporary.unlink(missing_ok=True)
-    store.compare_and_set_state(user_id, "autopilot_initialized", None, {"at": time.time(), "seeded": seeded})
+    store.compare_and_set_state(user_id, "autopilot_initialized", None, {"at": time.time(), "seeded": False})
 
 
 def llm_configured(user_id):

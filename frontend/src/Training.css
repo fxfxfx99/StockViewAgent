@@ -1,0 +1,71 @@
+.train { display: flex; flex-direction: column; gap: 16px; font-variant-numeric: tabular-nums; color: var(--sva-text); }
+.train-setup, .train-round { display: grid; gap: 16px; min-width: 0; grid-template-columns: minmax(0, 1.6fr) minmax(315px, 1fr); align-items: start; }
+.train-round { grid-template-columns: minmax(0, 1fr) 328px; }
+.train-block { padding: 16px; line-height: 1.6; font-size: 13px; scroll-margin: 16px; }
+.train-block h2, .train-block h3 { margin: 0; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.train-block h3 { font-size: 14px; }
+.train-row, .train-actions, .train-stat { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.train-row { justify-content: space-between; }
+.train-actions { gap: 8px; }
+.train-row + .train-muted { margin-top: 5px; }
+.train-options, .train-position { display: grid; gap: 14px 20px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 16px 0 0; }
+.train-choice { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.train-choice strong, .train-choice label { font-size: 13px; font-weight: 500; }
+.train-choice .ant-segmented { padding: 3px; }
+.train-choice .ant-segmented-item-label { padding: 1px 5px; }
+.train-choice .ant-input-affix-wrapper, .train-choice .ant-picker { min-height: 36px; }
+.train-caption, .train-muted, .train-score span, .train-position dt, .train-library .train-row span { font-size: 12px; color: var(--sva-text-secondary); line-height: 1.75; }
+.train-caption { margin: 12px 0 16px; }
+.train-rules { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.train-caption:last-child { margin: 16px 0 0; }
+.train-library { padding: 12px 0; border-bottom: 1px solid var(--sva-separator); line-height: 1.9; }
+.train-library .train-row { margin-bottom: 3px; }
+.train-library .train-row strong { font-size: 15px; }
+.train-score { display: grid; grid-template-columns: 1.3fr repeat(5, minmax(0, 1fr)); margin-top: 14px; border-top: 1px solid var(--sva-separator); padding-top: 12px; gap: 12px; }
+.train-score strong { display: block; font-size: 15px; font-weight: 550; line-height: 1.4; }
+.train-score > div:first-child strong { font-size: clamp(17px, 1.45vw, 21px); font-weight: 600; }
+.train-setup > section + section h2 { color: var(--sva-text-secondary); font-size: 15px; }
+.train-position { margin-top: 12px; gap: 8px; }
+.train-position dd { margin: 0; font-size: 15px; font-weight: 550; }
+.train-trade { display: grid; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--sva-separator); }
+.train-targets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.train-targets button { padding: 4px 6px; height: 36px; }
+.train-targets button[aria-pressed="true"] { color: var(--sva-accent); border-color: var(--sva-accent); background-color: color-mix(in srgb, var(--sva-accent) 9%, var(--sva-surface)); font-weight: 600; }
+.train-stat { margin-top: 10px; }
+.train-stat > strong { min-width: 180px; }
+.train-stat > span { min-width: 120px; }
+.train-stat > span:first-of-type { min-width: 55px; }
+.train-history, .train-events { list-style: none; padding: 0; margin: 10px 0 0; max-height: 480px; overflow: auto; }
+.train-history:empty, .train-events:empty { display: none; }
+.train-history li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 16px; }
+.train-history li, .train-events li { padding: 12px 0; border-top: 1px solid var(--sva-separator); }
+.train-events p { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--sva-text-secondary); margin: 5px 0 0; }
+.train-events .train-row { margin-bottom: 4px; }
+.train-block > .practice-chart { overflow: hidden; }
+@media (max-width: 1000px) {
+  .train-setup, .train-round { grid-template-columns: minmax(0, 1fr); }
+  .train-score { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .train-round aside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
+  .train-round aside > .train-row { grid-column: 1; }
+  .train-trade { grid-column: 2; grid-row: 1 / span 3; margin: 0; padding: 0; border: 0; }
+}
+@media (max-width: 680px) {
+  .train, .train-setup, .train-round { gap: 12px; }
+  .train-options { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 12px; }
+  .train-block { padding: 15px; }
+  .train-round aside { display: block; }
+  .train-round > .train-block:first-child { padding: 12px 8px; }
+  .train-trade { margin-top: 12px; }
+  .train-score { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .train-actions { gap: 5px; }
+  .train-actions .ant-btn { padding-inline: 9px; font-size: 13px; }
+  .train-history li { grid-template-columns: 1fr auto; gap: 5px; }
+  .train-history li > div { grid-column: 1/-1; }
+  .train-stat { gap: 4px; justify-content: space-between; font-size: 12px; }
+  .train-stat > span { min-width: auto; }
+  .train-setup .ant-btn-lg { width: 100%; }
+}
+.train-review { padding-bottom: 12px; border-bottom: 1px solid var(--sva-separator); margin-bottom: 12px; }
+.train-review p, .train-outcome p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0 0; }
+.train-outcome { margin-top: 15px; }
+.train-choice .ant-select { width: 100%; height: 36px; }

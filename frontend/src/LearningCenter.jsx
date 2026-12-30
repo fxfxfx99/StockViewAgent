@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Button, Checkbox, Layout, Progress, Tag } from "antd";
+import { Button, Checkbox, Layout } from "antd";
 import ArrowRightOutlined from "@ant-design/icons/es/icons/ArrowRightOutlined";
 import ExportOutlined from "@ant-design/icons/es/icons/ExportOutlined";
-import CheckCircleFilled from "@ant-design/icons/es/icons/CheckCircleFilled";
 import AppToolbar from "./AppToolbar.jsx";
 import { ConfigConsoleButton } from "./ConfigConsole.jsx";
 import { useAuth } from "./AuthContext.jsx";
@@ -13,22 +12,20 @@ import "./LearningCenter.css";
 
 const PATHS = {
   beginner: {
-    title: "从认识钱，到看懂一家公司",
-    description: "按顺序学，每次完成一个小任务。无需编程，也无需先买入股票。",
+    title: "收支与投资基础",
     steps: [
-      { id: "money", title: "先理清自己的收支", duration: "约 20 分钟", text: "分清收入、必要支出、负债和近期要用的钱；认识复利与通胀。", task: "用纸笔列出一个月的收支，标出近期必须用到的资金。愿意动手的话，用预算演示练习。", resource: "actual-budget" },
-      { id: "products", title: "认识股票、基金和风险", duration: "分 2–3 次学习", text: "了解买股票与买基金分别持有什么，再认识指数、分散投资和亏损。", task: "看完「入市第一课」，用自己的话解释股票与基金的区别，以及为什么分散后仍可能亏损。", resource: "sse-first-steps" },
-      { id: "reading", title: "选一本书，带着问题读", duration: "每天 20 分钟", text: "用 Financial Freedom 找到入门书单，从一个主题开始，逐步建立判断方法。", task: "挑一本入门书，记录三个新概念、一条不理解的观点，以及需要查证的事实。", resource: "financial-freedom" },
-      { id: "observation", title: "完成第一次观察记录", duration: "约 30 分钟", text: "选一家熟悉的公司，了解它卖什么、靠什么赚钱，再对照公司资料和财报原文。", task: "记下业务、一个待核实问题和原文出处；把新闻中的事实与自己的猜测分开。", to: "/", action: "去关注个股" },
+      { id: "money", title: "整理收支", task: "列出本月收支和负债，标出近期必需支出。", resource: "actual-budget", action: "预算练习" },
+      { id: "products", title: "比较股票与基金", task: "比较持有的资产，解释分散投资仍会亏损的原因。", resource: "sse-first-steps", action: "入市第一课" },
+      { id: "reading", title: "读一本入门书", task: "记下新概念、疑问和待核实的事实。", resource: "financial-freedom", action: "入门书单" },
+      { id: "observation", title: "记录公司业务", task: "对照公司资料和财报，记下主要业务、盈利来源、待核实的问题和原文出处。", to: "/", action: "关注个股" },
     ],
   },
   experienced: {
-    title: "把知识变成可复查的研究",
-    description: "已经理解股票、基金和基本风险，就从财报、证据与复盘开始。量化编程是可选方向。",
+    title: "财报、研究与复盘",
     steps: [
-      { id: "reports", title: "读一份完整财报", duration: "财报阅读", text: "把利润表、资产负债表、现金流量表联系起来，核对报告期、单位和审计意见。", task: "选一家公司，比较营收、净利润与经营现金流，写出差异及原文页码。", resource: "sse-annual-reports" },
-      { id: "evidence", title: "建立一份研究档案", duration: "证据与判断", text: "围绕一个具体问题整理材料，区分事实、假设与反向证据。", task: "写下研究问题、当前判断、支持证据和会让你改变判断的条件。", to: "/research", action: "去建立研究" },
-      { id: "review", title: "用历史复盘检验判断", duration: "观察与复盘", text: "先记录当时能知道的信息，再逐日回放；比较判断如何随证据变化。", task: "保留一次判断失误，说明当时遗漏了什么。需要持续观察时再建立监控计划。", to: "/replay", action: "去 K 线复盘" },
+      { id: "reports", title: "读一份财报", task: "核对三张财务报表的报告期、单位和审计意见，记录营收、净利润与经营现金流的差异及原文页码。", resource: "sse-annual-reports", action: "财报课程" },
+      { id: "evidence", title: "建立研究档案", task: "记录问题、判断、支持证据和失效条件。", to: "/research", action: "研究档案" },
+      { id: "review", title: "复盘一次判断", task: "逐日回放，找出判断失误时漏看的证据。", to: "/replay", action: "K 线复盘" },
     ],
   },
 };
@@ -43,7 +40,7 @@ const CONCEPTS = [
 
 function ResourceCard({ resource }) {
   return <article className="learning-resource" id={`resource-${resource.id}`}>
-    <div className="learning-resource__tags"><Tag>{resource.kind}</Tag><span>{resource.language}</span></div>
+    <div className="learning-resource__tags"><span>{resource.kind}</span><span>{resource.language}</span></div>
     <h3>{resource.title}</h3>
     <p>{resource.description}</p>
     <dl>
@@ -83,7 +80,10 @@ function LearningWorkspace() {
   const level = requestedLevel || preferences.level;
   const path = PATHS[level];
   const completed = LEARNING_STEP_IDS[level].filter((id) => preferences.completed.includes(id)).length;
-  const resources = LEARNING_RESOURCES.filter((resource) => resource.level === level);
+  const resourceOrder = path.steps.map((step) => step.resource).filter(Boolean);
+  const rank = (id) => resourceOrder.includes(id) ? resourceOrder.indexOf(id) : resourceOrder.length;
+  const resources = LEARNING_RESOURCES.filter((resource) => resource.level === level)
+    .sort((a, b) => rank(a.id) - rank(b.id));
 
   // Give the entry state an explicit URL so Back restores it after a level change.
   useEffect(() => {
@@ -122,41 +122,38 @@ function LearningWorkspace() {
   return <Layout className="sva-layout learning-page">
     <AppToolbar active="learn" user={user} authRequired={authRequired} onLogout={logout} settingsAction={<ConfigConsoleButton isAdmin={user?.role === "admin"} />} />
     <main className="learning-main">
-      <header className="learning-heading"><h1>学习入门</h1><p>选择适合当前基础的路径，按步骤完成练习。</p></header>
-      <div className="learning-levels" role="group" aria-label="选择学习基础">
-        <button type="button" aria-pressed={level === "beginner"} className={level === "beginner" ? "is-selected" : ""} onClick={() => chooseLevel("beginner")}>
-          <span className="learning-levels__title">我是零基础 {level === "beginner" ? <CheckCircleFilled /> : null}</span>
-          <span>还不熟悉股票、基金、收益与风险，从概念和阅读开始。</span>
-        </button>
-        <button type="button" aria-pressed={level === "experienced"} className={level === "experienced" ? "is-selected" : ""} onClick={() => chooseLevel("experienced")}>
-          <span className="learning-levels__title">我有基础 {level === "experienced" ? <CheckCircleFilled /> : null}</span>
-          <span>已懂常见投资品种与亏损风险，想练习财报、研究和复盘。</span>
-        </button>
-      </div>
-      <p className="learning-choice-note">不确定就从零基础开始，随时可以切换。有交易经历也可以回来补基础。</p>
-
-      <section className="learning-path" aria-labelledby="learning-path-title">
-        <div className="learning-section-heading"><div><h2 id="learning-path-title" ref={pathTitleRef} tabIndex={-1}>{path.title}</h2><p>{path.description}</p></div>
-          <div className="learning-progress" aria-live="polite"><span>已完成 {completed} / {path.steps.length}</span><Progress percent={Math.round(completed / path.steps.length * 100)} showInfo={false} size="small" /></div>
+      <header className="learning-heading">
+        <h1>学习入门</h1>
+        <div className="learning-levels" role="group" aria-label="选择学习基础">
+          <button type="button" aria-pressed={level === "beginner"} onClick={() => chooseLevel("beginner")}>零基础</button>
+          <button type="button" aria-pressed={level === "experienced"} onClick={() => chooseLevel("experienced")}>有基础</button>
         </div>
-        <ol className="learning-steps">{path.steps.map((step, index) => <li key={step.id} className={preferences.completed.includes(step.id) ? "is-completed" : ""}>
-          <span className="learning-step-number">{String(index + 1).padStart(2, "0")}</span>
-          <div className="learning-step-content"><div className="learning-step-heading"><h3>{step.title}</h3><span>{step.duration}</span></div><p>{step.text}</p><p className="learning-task"><strong>试着做：</strong>{step.task}</p>
-            <div className="learning-step-actions">{step.to ? <Link to={step.to}>{step.action} <ArrowRightOutlined /></Link> : <a href={`#resource-${step.resource}`}>查看推荐资料 <ArrowRightOutlined /></a>}<Checkbox aria-label={`已完成：${step.title}`} checked={preferences.completed.includes(step.id)} onChange={(event) => toggleStep(step.id, event.target.checked)}>完成练习</Checkbox></div>
-          </div>
+      </header>
+      <section className="learning-path" aria-labelledby="learning-path-title">
+        <div className="learning-section-heading">
+          <h2 id="learning-path-title" ref={pathTitleRef} tabIndex={-1}>{path.title}</h2>
+          <span className="learning-progress" aria-live="polite">已完成 {completed} / {path.steps.length}</span>
+        </div>
+        <ol className="learning-steps">{path.steps.map((step) => <li key={step.id} className={preferences.completed.includes(step.id) ? "is-completed" : ""}>
+          <h3><Checkbox aria-label={`已完成：${step.title}`} checked={preferences.completed.includes(step.id)} onChange={(event) => toggleStep(step.id, event.target.checked)}>{step.title}</Checkbox></h3>
+          {step.to ? <Link to={step.to}>{step.action} <ArrowRightOutlined /></Link> : <a href={`#resource-${step.resource}`}>{step.action} <ArrowRightOutlined /></a>}
+          <p>{step.task}</p>
         </li>)}</ol>
-        <p className="learning-storage-note" role="status">{saveFailed ? "当前浏览器无法保存，选择与进度仅在本次页面停留期间有效。" : "选择与进度按账户保存在当前浏览器；勾选表示完成练习，可随时取消。"}</p>
+        <p className="learning-storage-note" role="status">{saveFailed ? "进度保存失败，离开本页后将丢失。" : "进度仅保存在当前浏览器。"}</p>
       </section>
 
       <section className="learning-library" aria-labelledby="learning-library-title">
-        <div className="learning-section-heading"><div><h2 id="learning-library-title">{level === "beginner" ? "零基础精选资料" : "有基础 · 延伸学习"}</h2><p>{level === "beginner" ? "优先选择可直接阅读的资料；预算演示为英文可选练习。" : "先读财报；愿意学习 Python，再进入量化教程与研究框架。"}</p></div><span className="learning-review-date">资料核对于 {RESOURCE_REVIEWED_AT}</span></div>
+        <div className="learning-section-heading">
+          <h2 id="learning-library-title">{level === "beginner" ? "入门资料" : "进阶资料"}</h2>
+          <span className="learning-review-date">核对日期 {RESOURCE_REVIEWED_AT}</span>
+        </div>
         <div className="learning-resources">{resources.map((resource) => <ResourceCard key={resource.id} resource={resource} />)}</div>
       </section>
 
-      {level === "beginner" ? <section className="learning-concepts" aria-labelledby="learning-concepts-title"><h2 id="learning-concepts-title">先弄懂这几个概念</h2>{CONCEPTS.map(([title, text]) => <details key={title}><summary>{title}</summary><p>{text}</p></details>)}
-        <div className="learning-next"><div><h3>什么时候可以进入下一步？</h3><p>能解释常见品种与亏损风险，并写下一条有出处的观察，就可以试试有基础路径。</p></div><Button onClick={() => { focusPathAfterChange.current = true; chooseLevel("experienced"); }}>看看有基础路径 <ArrowRightOutlined /></Button></div>
-      </section> : <div className="learning-next"><div><h3>把待验证的问题留下来</h3><p>研究中发现的新问题，可以带入档案；需要跟踪的条件，可以建立观察计划。</p></div><Link to="/monitor">去监控 <ArrowRightOutlined /></Link></div>}
-      <footer className="learning-footer">资料用于学习与研究，不代表收益承诺。阅读作者观点时，结合原始资料核对；交易规则以交易所最新公告为准。</footer>
+      {level === "beginner" ? <section className="learning-concepts" aria-labelledby="learning-concepts-title"><h2 id="learning-concepts-title">常见问题</h2>{CONCEPTS.map(([title, text]) => <details key={title}><summary>{title}</summary><p>{text}</p></details>)}
+        <div className="learning-next"><Button onClick={() => { focusPathAfterChange.current = true; chooseLevel("experienced"); }}>学习财报与复盘 <ArrowRightOutlined /></Button></div>
+      </section> : <div className="learning-next"><Link to="/monitor">管理观察计划 <ArrowRightOutlined /></Link></div>}
+      <footer className="learning-footer">资料仅供学习，不构成收益承诺。交易规则以交易所最新公告为准。</footer>
     </main>
   </Layout>;
 }

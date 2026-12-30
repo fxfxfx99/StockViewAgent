@@ -7,6 +7,7 @@ import json
 from typing import Any
 
 from app.services import llm_client, transaction_agent_service
+from app.schemas.tracking import canonical_symbol
 from app.storage import stock_picker_agent_store
 
 
@@ -52,6 +53,8 @@ def _model_payload(definition: dict, bundles: list[dict], errors: list[dict]) ->
             "symbol": bundle.get("symbol"), "stock_name": bundle.get("stock_name"), "as_of": bundle.get("as_of"),
             "data_as_of": signals.get("data_as_of"), "kline_source": signals.get("kline_source"),
             "technical": signals.get("technical") or {},
+            "observed_factors": (signals.get("stock_evidence") or {}).get("values") or {},
+            "factor_dates": {api: item["date"] for api, item in ((signals.get("stock_evidence") or {}).get("sources") or {}).items()},
             "flow": {key: flow.get(key) for key in (
                 "rows", "latest_date", "main_net_inflow", "main_net_inflow_5d", "small_net_inflow_5d",
                 "medium_net_inflow_5d", "large_net_inflow_5d", "super_large_net_inflow_5d",
@@ -112,14 +115,18 @@ async def run_agent(user_id: int, agent_id: str, symbols: list[str]) -> dict[str
     agent = stock_picker_agent_store.get_agent(user_id, agent_id)
     if not agent: raise ValueError("选股 Agent 不存在")
     if not agent.get("enabled"): raise ValueError("选股 Agent 已停用")
-    normalized = list(dict.fromkeys(str(s).strip().upper() for s in symbols if str(s).strip()))[:30]
+    if len(symbols) > 30:
+        raise ValueError("每次最多提交 30 只候选股票")
+    normalized = list(dict.fromkeys(canonical_symbol(s) for s in symbols))
     if not normalized: raise ValueError("请至少提供一个候选股票代码")
 
     semaphore = asyncio.Semaphore(4)
     async def collect(symbol: str):
         async with semaphore:
             try: return await transaction_agent_service.generate_strategy_views(symbol), None
-            except Exception as exc: return None, {"stock_code": symbol, "reason": str(exc)[:300]}
+            except Exception:
+                # Provider exceptions can contain URLs, tokens and user paths.
+                return None, {"stock_code": symbol, "reason": "行情或策略数据不可用，请检查数据连接"}
     pairs = await asyncio.gather(*(collect(s) for s in normalized))
     bundles = [x for x, _ in pairs if x]
     errors = [e for _, e in pairs if e]
@@ -130,9 +137,18 @@ async def run_agent(user_id: int, agent_id: str, symbols: list[str]) -> dict[str
         {"role": "system", "content": f"{definition.get('system_prompt', '')}\n\n{definition.get('output_instruction', '')}\n只返回合法 JSON 对象。"},
         {"role": "user", "content": "请按本 Agent 定义筛选以下系统数据。缺失字段必须明确标记，禁止补造：\n" + json.dumps(payload, ensure_ascii=False)},
     ]
-    parsed, llm_error = await asyncio.to_thread(llm_client.chat_completion_json_array, messages, temperature=0.15, timeout=180.0)
+    if bundles:
+        parsed, llm_error = await asyncio.to_thread(llm_client.chat_completion_json_array, messages, temperature=0.15, timeout=180.0)
+    else:
+        parsed, llm_error = None, "全部候选缺少可用数据，已跳过模型复核"
     result = parsed if isinstance(parsed, dict) else fallback
-    result["execution_mode"] = "llm" if isinstance(parsed, dict) else "rule_fallback"
+    if isinstance(parsed, dict):
+        for key in ("selected_stocks", "watchlist"):
+            if not isinstance(result.get(key, []), list):
+                result = fallback
+                break
+            result[key] = [row for row in result.get(key, []) if isinstance(row, dict) and row.get("stock_code") in normalized]
+    result["execution_mode"] = "rule_fallback" if result is fallback else "llm"
     if llm_error: result["llm_warning"] = llm_error[:500]
     result["agent_snapshot"] = {"id": agent["id"], "name": agent["name"], "updated_at": agent["updated_at"]}
     result["candidate_count"] = len(normalized)

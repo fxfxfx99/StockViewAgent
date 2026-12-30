@@ -27,13 +27,13 @@ export function knowledgeTask(result) {
   const partial = task.status === "partial";
   const complete = ["completed", "success", "succeeded"].includes(task.status);
   const total = Number(task.total ?? task.total_documents ?? task.progress?.total);
-  const processed = Number(task.processed ?? task.completed ?? task.progress?.processed ?? task.progress?.completed);
+  const processed = task.processed ?? task.completed ?? task.progress?.processed ?? task.progress?.completed;
   const hasProgress = Number.isFinite(total) && total > 0 && Number.isFinite(processed);
   return { ...task, running, type: failed ? "error" : partial ? "warning" : complete ? "success" : "info", label: task.status === "queued" || task.status === "pending" ? "重建任务已排队" : running ? "正在重建本地知识缓存" : failed ? "重建未完成" : partial ? "部分重建完成" : complete ? "重建已完成" : "最近一次重建", percent: hasProgress ? Math.min(100, Math.max(0, Math.round(processed / total * 100))) : null, progressText: hasProgress ? `${processed.toLocaleString("zh-CN")} / ${total.toLocaleString("zh-CN")} 项` : null };
 }
 
 export function promptPayload(content, reason, revision) {
-  if (!reason?.trim()) throw new Error("请填写本次变更的原因，便于追踪与回溯。");
+  if (!reason?.trim()) throw new Error("请填写变更原因。");
   if (reason.trim().length > 400) throw new Error("变更原因最多 400 字。");
   if (!revision) throw new Error("尚未获取当前版本，请刷新后再保存。");
   if (content !== undefined && !content.trim()) throw new Error("提示词内容不能为空。");

@@ -13,6 +13,7 @@ from app.config import settings
 from app.storage import sqlite_bootstrap
 
 LEASE_SECONDS = 120
+DEEP_STAGES = ("finance", "business", "counterevidence", "synthesis")
 _SH = ZoneInfo("Asia/Shanghai")
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS earnings_reports (
@@ -158,10 +159,12 @@ def list_jobs(uid, *, symbol=None, report_id=None):
                                                (_uid(uid), symbol, symbol, report_id, report_id))]
 
 
-def enqueue(uid, symbol, kind, *, report_id=None, focus=""):
+def enqueue(uid, symbol, kind, *, report_id=None, focus="", report_ids=None):
     uid = _uid(uid)
-    if kind not in {"refresh", "prepare", "analyze"} or not isinstance(focus, str) or len(focus) > 2000:
+    if kind not in {"refresh", "prepare", "analyze", "compare", "deep"} or not isinstance(focus, str) or len(focus) > 2000:
         raise ValueError("财报任务参数无效")
+    if kind in {"compare", "deep"} and (not report_ids or report_ids[0] != report_id or len(report_ids) > 3):
+        raise ValueError("请指定最多三期同类正式财报")
     stamp = time.time()
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -172,7 +175,7 @@ def enqueue(uid, symbol, kind, *, report_id=None, focus=""):
         active = db.execute("""SELECT * FROM earnings_jobs WHERE user_id=? AND symbol=? AND kind=?
           AND COALESCE(report_id,'')=? AND status IN ('queued','running')""", (uid, symbol, kind, report_id or "")).fetchone()
         if active:
-            if active["focus"] != focus.strip():
+            if active["focus"] != focus.strip() or report_ids and _job(active)["result"]["report_ids"] != report_ids:
                 raise EarningsConflict("当前财报正在解读，请完成后再提交不同的关注问题")
             return {**_job(active), "deduplicated": True}
         if kind == "refresh":
@@ -186,6 +189,8 @@ def enqueue(uid, symbol, kind, *, report_id=None, focus=""):
         identifier = uuid.uuid4().hex
         db.execute("""INSERT INTO earnings_jobs(id,user_id,symbol,report_id,kind,focus,status,phase,created_at)
           VALUES(?,?,?,?,?,?,'queued','queued',?)""", (identifier, uid, symbol, report_id, kind, focus.strip(), stamp))
+        if report_ids:
+            db.execute("UPDATE earnings_jobs SET result=? WHERE id=?", (_json({"report_ids": report_ids, "stages": []}), identifier))
         return _job(db.execute("SELECT * FROM earnings_jobs WHERE id=?", (identifier,)).fetchone())
 
 
@@ -196,6 +201,12 @@ def recover_interrupted():
         for row in db.execute("SELECT * FROM earnings_jobs WHERE status='running'").fetchall():
             if row["dispatched_at"] is not None or row["attempts"] >= 3:
                 message = "服务中断，模型请求结果未知，未重复调用；请检查历史后手动重试" if row["dispatched_at"] else "任务多次中断，请手动重试"
+                if row["kind"] == "deep":
+                    progress = json.loads(row["result"])
+                    for item in progress["stages"]:
+                        if item["status"] == "running":
+                            item["status"] = "interrupted"
+                    db.execute("UPDATE earnings_jobs SET result=? WHERE id=?", (_json(progress), row["id"]))
                 db.execute("UPDATE earnings_jobs SET status='failed',phase='failed',finished_at=?,error=?,owner=NULL,lease_until=NULL WHERE id=?",
                            (time.time(), message, row["id"]))
             else:
@@ -241,18 +252,42 @@ def usage(uid):
     return {"used": used, "limit": limit, "remaining": max(0, limit - used), "day": _day(), "timezone": "Asia/Shanghai"}
 
 
-def reserve_call(uid, identifier, owner):
+def reserve_call(uid, identifier, owner, *, stage=None):
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         row = _leased(db, uid, identifier, owner)
-        if row["kind"] != "analyze" or row["dispatched_at"] is not None:
+        call_id, phase, state = identifier, row["phase"], row["result"]
+        if row["kind"] == "deep":
+            progress = json.loads(state)
+            done = progress["stages"]
+            if (len(done) >= len(DEEP_STAGES) or DEEP_STAGES[len(done)] != stage
+                    or any(item["status"] != "succeeded" for item in done)):
+                raise EarningsConflict("财报解读步骤重复或顺序有误")
+            call_id, phase = f"{identifier}:{stage}", stage
+            done.append({"stage": stage, "status": "running"})
+            state = _json(progress)
+        elif row["kind"] != "analyze" or row["dispatched_at"] is not None or stage:
             raise EarningsConflict("财报模型请求已发送，不能重复发送")
-        used = db.execute("SELECT COUNT(*) FROM earnings_calls WHERE user_id=? AND day=?", (uid, _day())).fetchone()[0]
-        if used >= settings.earnings_daily_call_limit:
-            raise DailyLimit("今日财报模型请求额度已用完，请明日再试")
+        day = _day()
+        used = db.execute("SELECT COUNT(*) FROM earnings_calls WHERE user_id=? AND day=?", (uid, day)).fetchone()[0]
+        needed = len(DEEP_STAGES) if stage == DEEP_STAGES[0] else 1
+        if settings.earnings_daily_call_limit - used < needed:
+            raise DailyLimit(f"今日财报模型额度不足，本次至少还需 {needed} 次，请明日再试")
         stamp = time.time()
-        db.execute("INSERT INTO earnings_calls VALUES(?,?,?,?)", (identifier, uid, _day(), stamp))
-        db.execute("UPDATE earnings_jobs SET dispatched_at=? WHERE id=?", (stamp, identifier))
+        db.execute("INSERT INTO earnings_calls VALUES(?,?,?,?)", (call_id, uid, day, stamp))
+        db.execute("UPDATE earnings_jobs SET dispatched_at=?,phase=?,result=? WHERE id=?", (stamp, phase, state, identifier))
+
+
+def complete_stage(uid, identifier, owner, stage, usage, succeeded):
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = _leased(db, uid, identifier, owner)
+        progress = json.loads(row["result"])
+        latest = progress["stages"][-1]
+        if latest["stage"] != stage or latest["status"] != "running":
+            raise EarningsConflict("财报步骤状态不匹配")
+        latest.update(status="succeeded" if succeeded else "failed", usage=usage)
+        db.execute("UPDATE earnings_jobs SET result=? WHERE id=?", (_json(progress), identifier))
 
 
 def _analysis(row):
@@ -296,6 +331,8 @@ def finish(uid, identifier, owner, *, result=None, error=None, analysis=None):
             if saved is None or report is None or report[0] != saved[0]:
                 raise ValueError("财报解读与当前文件不一致")
             db.execute("INSERT OR IGNORE INTO earnings_analysis_links VALUES(?,?,?)", (uid, row["report_id"], result["analysis_id"]))
+        if row["kind"] in {"deep", "compare"}:
+            result = {**json.loads(row["result"]), **(result or {})}
         status = "failed" if error else "succeeded"
         db.execute("UPDATE earnings_jobs SET status=?,phase=?,finished_at=?,error=?,result=?,owner=NULL,lease_until=NULL WHERE id=?",
                    (status, status, stamp, str(error)[:500] if error else None, _json(result or {}), identifier))

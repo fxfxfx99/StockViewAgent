@@ -276,24 +276,45 @@ def _terms(plan):
 
 def _local_news(terms, now):
     path = getattr(settings, "database_path", settings.data_dir / "news.db")
-    if not path.exists():
+    terms = [term for term in terms if term]
+    if not path.exists() or not terms:
         return []
+    # Walk newest canonical revisions in index order. The limit belongs AFTER
+    # exchange-aware matching, not on the global feed (noisy on disclosure days).
+    fresh, stale = [], []
     with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute("""SELECT r.* FROM article_content_revisions r
+          JOIN articles a ON a.id=r.article_id AND a.duplicate_of IS NULL
           WHERE r.id=(SELECT MAX(newer.id) FROM article_content_revisions newer WHERE newer.article_id=r.article_id)
-          ORDER BY r.first_observed_at DESC,r.id DESC LIMIT 400""").fetchall()
-    output = []
-    for row in rows:
-        raw = json.loads(row["snapshot_json"])
-        if not isinstance(raw, dict):
-            continue
-        text = " ".join(str(raw.get(key) or "") for key in ("title", "summary", "content", "related_codes"))
-        if _matches(text, terms):
-            output.append(_fact(f"news:{row['article_id']}:{row['id']}", raw.get("title"), raw.get("summary") or raw.get("content"),
-                                url=raw.get("url"), source=raw.get("source"), observed=row["first_observed_at"],
-                                published=row["published_ts"], now=now))
-    return output[:12]
+          ORDER BY r.first_observed_at DESC,r.id DESC""")
+        needles = [term[:6] if re.fullmatch(r"\d{6}\.(?:ss|sh)", term.casefold()) else term.casefold()
+                   for term in terms]
+        for row in rows:
+            # Archive strings are UTF-8 JSON. Cheap substring rejection before
+            # decoding large payloads, without treating query text as SQL or FTS.
+            encoded = row["snapshot_json"]
+            folded = encoded.casefold()
+            if "\\" not in folded and not any(term in folded for term in needles):
+                continue
+            try:
+                raw = json.loads(encoded)
+            except ValueError:
+                continue
+            if not isinstance(raw, dict):
+                continue
+            text = " ".join(str(raw.get(key) or "") for key in ("title", "summary", "content", "related_codes"))
+            if _matches(text, terms):
+                entry = _fact(f"news:{row['article_id']}:{row['id']}", raw.get("title"), raw.get("summary") or raw.get("content"),
+                              url=raw.get("url"), source=raw.get("source"), observed=row["first_observed_at"],
+                              published=row["published_ts"], now=now)
+                if not entry["stale"]:
+                    fresh.append(entry)
+                    if len(fresh) == 12:
+                        break
+                elif len(stale) < 12:
+                    stale.append(entry)
+    return (fresh + stale)[:12]
 
 
 def _overseas(terms, now):

@@ -113,7 +113,7 @@ def _evidence(row, *, prefix="", material_id=None):
     return fact if fact["excerpt"].strip() else None
 
 
-def _material_evidence(uid, materials, dossier_id, terms):
+def _material_evidence(uid, materials, dossier_id, terms, *, stock=None):
     evidence, coverage = [], []
     for material in materials[:30]:
         _owned(uid, material, dossier_id)
@@ -142,6 +142,19 @@ def _material_evidence(uid, materials, dossier_id, terms):
             prior_report = snapshot.get("report")
             if isinstance(prior_report, dict) and isinstance(prior_report.get("summary"), str):
                 rows.append(_user_evidence(identifier, material, prior_report["summary"], role="model_opinion"))
+        elif kind == "filing":
+            filing = material["filing"]
+            if filing.get("symbol") == stock and stock:
+                for item in material["pages"]:
+                    rows.append({**_user_evidence(identifier, material, item["quote"],
+                                                  role="filing_excerpt", suffix=":" + item["id"]),
+                                 "title": f"{material['title']} · 第 {item['page']} 页",
+                                 "page": item["page"], "symbol": stock, "period": filing["report_period"],
+                                 "source": "正式财报 · " + item["parser"], "factual_support": True,
+                                 "report_id": filing["id"], "document_sha": filing["document_sha"],
+                                 "extraction_id": filing["extraction_id"], "parser_version": filing["parser_version"]})
+            page_coverage = {"note": "仅引用所选物理页片段，须核对原文和数字口径" if rows
+                             else "财报与当前研究对象不匹配，已排除"}
         elif kind == "pdf":
             if status in {"ready", "partial"}:
                 pages = [row for row in (material.get("pages") or [])[:600] if isinstance(row, dict)
@@ -211,7 +224,8 @@ def _prepare(uid, dossier, questions, materials, previous, focus):
     public = [value for row in rows if (value := _evidence(row))]
     text = " ".join([dossier["objective"], focus, *(row["text"] for row in safe_questions)])
     terms = [term for term in ("营收", "收入", "净利润", "现金流", "应收", "存货", "负债", "风险", "审计", "毛利", "订单", "revenue", "cash", "risk") if term.casefold() in text.casefold()]
-    private, material_coverage = _material_evidence(uid, materials, dossier["id"], terms)
+    private, material_coverage = _material_evidence(uid, materials, dossier["id"], terms,
+                                                  stock=dossier.get("target_code") if dossier["target_type"] == "stock" else None)
     history = None
     if previous:
         _owned(uid, previous, dossier["id"])
@@ -267,7 +281,7 @@ def _prepare(uid, dossier, questions, materials, previous, focus):
             included = [row for row in context["evidence"] if row.get("material_id") == item.get("material_id")]
             item.update(included_count=len(included), truncated=bool(item.get("truncated") or len(included) < item["count"]
                         or any(row.get("excerpt_truncated") for row in included)))
-            if item.get("kind") == "pdf":
+            if item.get("kind") in {"pdf", "filing"}:
                 item["included_pages"] = [row["page"] for row in included if "page" in row]
         elif isinstance(item, dict) and item.get("source") == "stock_list":
             included = [row for row in context["evidence"] if row.get("symbol") == item.get("symbol")]

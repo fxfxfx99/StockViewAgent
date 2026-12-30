@@ -66,7 +66,7 @@ function HistoryChart({ query, title, fields }) {
     return () => observer.disconnect();
   }, []);
   const option = useMemo(() => {
-    if (!rows.length) return null;
+    if (!rows.some((row) => fields.some(([, field]) => finiteValue(row[field]) !== null))) return null;
     const ordered = rows.slice().sort((a, b) => String(a.trade_date).localeCompare(String(b.trade_date)));
     return { animation: false, color: [palette?.accent, palette?.ma20, palette?.ma250], textStyle: { color: palette?.text },
       tooltip: { trigger: "axis", confine: true, valueFormatter: (value) => value == null ? "暂无数据" : `${Number(value).toFixed(2)} 亿元` },
@@ -79,8 +79,8 @@ function HistoryChart({ query, title, fields }) {
   }, [rows, fields, palette]);
   return <section className="macro-card" ref={ref}><div className="macro-card-heading"><h2>{title}</h2><Button loading={query.isFetching} onClick={() => void query.refetch()}>刷新</Button></div><ReadState query={query} />
     {query.data?.served_from_cache ? <Tag>历史缓存 · {macroDate(query.data.cache_saved_at)}</Tag> : null}
-    {option ? <div role="img" aria-label={`${title}历史走势图`}><ReactECharts ref={chartRef} option={option} style={{ height: 320 }} notMerge lazyUpdate /></div> : <div className="macro-empty">{query.isFetching ? <Spin /> : "暂无历史数据"}</div>}
-    <p className="macro-footnote">缺失数据留空。</p></section>;
+    {option ? <div role="img" aria-label={`${title}历史走势图`}><ReactECharts ref={chartRef} option={option} style={{ height: 320 }} notMerge lazyUpdate /></div> : <div className="macro-empty">{query.isFetching ? <Spin /> : "暂无历史数据，请稍后刷新。"}</div>}
+  </section>;
 }
 const NORTH_FIELDS = [["北向净流入", "net_tgt"]];
 const MARGIN_FIELDS = [["融资余额", "rzye"], ["融券余额", "rqye"], ["两融余额", "rzrqye"]];
@@ -102,19 +102,19 @@ function MarketPopularity({ userId }) {
     ]} locale={{ emptyText: "暂无榜单数据" }} /></>;
 }
 function EtfQuote({ userId }) {
-  const [input, setInput] = useState("510300"); const [code, setCode] = useState("");
+  const [input, setInput] = useState(""); const [code, setCode] = useState("");
   const query = useQuery({ queryKey: macroKey(userId, "etf", code), queryFn: ({ signal }) => api.getEtfCurrent(code, { signal }), enabled: Boolean(code), staleTime: 60_000, retry: false });
   const rows = query.data?.items || EMPTY;
   const labels = { fund_code: "代码", name: "名称", short_name: "名称", price: "现价", change: "涨跌额", change_pct: "涨跌幅", volume: "成交量", amount: "成交额", trade_time: "报价时间", trade_date: "交易日" };
   const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))].map((field) => ({ title: labels[field] || field, dataIndex: field, width: 130, render: (value) => value == null ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value) }));
-  return <><div className="macro-selection"><label htmlFor="macro-etf">ETF 代码</label><Input id="macro-etf" value={input} onChange={(event) => setInput(event.target.value)} maxLength={6} placeholder="6 位 ETF 代码" /><Button type="primary" disabled={!/^\d{6}$/.test(input.trim())} loading={query.isFetching} onClick={() => input.trim() === code ? void query.refetch() : setCode(input.trim())}>查询ETF</Button></div><ReadState query={query} />{code ? <Table size="small" rowKey="_row_id" columns={columns} dataSource={rows.map((row, index) => ({ ...row, _row_id: `${code}-${index}` }))} loading={query.isPending} pagination={false} scroll={{ x: Math.max(600, columns.length * 130) }} locale={{ emptyText: "暂无 ETF 报价" }} /> : <p className="macro-footnote">报价可能延迟。</p>}</>;
+  return <><div className="macro-selection"><label htmlFor="macro-etf">ETF 代码</label><Input id="macro-etf" value={input} onChange={(event) => setInput(event.target.value)} maxLength={6} placeholder="6 位 ETF 代码" /><Button type="primary" disabled={!/^\d{6}$/.test(input.trim())} loading={query.isFetching} onClick={() => input.trim() === code ? void query.refetch() : setCode(input.trim())}>查询 ETF</Button></div><ReadState query={query} />{code ? <Table size="small" rowKey="_row_id" columns={columns} dataSource={rows.map((row, index) => ({ ...row, _row_id: `${code}-${index}` }))} loading={query.isPending} pagination={false} scroll={{ x: Math.max(600, columns.length * 130) }} locale={{ emptyText: "暂无 ETF 报价" }} /> : <p className="macro-footnote">报价可能延迟。</p>}</>;
 }
 const STOCK_FLOW_FIELDS = [["主力净流入", "main_net_inflow"], ["大单净流入", "lg_net_inflow"], ["超大单净流入", "max_net_inflow"]];
 function StockCapital({ userId }) {
   const [input, setInput] = useState(""); const [symbol, setSymbol] = useState("");
   const normalized = normalizeChartSymbol(input);
   const query = useQuery({ queryKey: macroKey(userId, "stock-capital", symbol), queryFn: ({ signal }) => api.getStockCapitalFlow(symbol, { signal }), enabled: Boolean(symbol), staleTime: 5 * 60_000, retry: false });
-  return <><div className="macro-selection"><label htmlFor="macro-capital-stock">股票代码</label><Input id="macro-capital-stock" value={input} onChange={(event) => setInput(event.target.value)} maxLength={16} placeholder="例如 600519.SS" /><Button type="primary" disabled={!normalized} loading={query.isFetching} onClick={() => symbol === normalized ? void query.refetch() : setSymbol(normalized)}>查询资金流</Button></div>{symbol ? <HistoryChart query={query} title={`${symbol} · 个股资金流`} fields={STOCK_FLOW_FIELDS} /> : <p className="macro-footnote">支持 A 股主力、大单和超大单净流入查询。</p>}</>;
+  return <><div className="macro-selection"><label htmlFor="macro-capital-stock">股票代码</label><Input id="macro-capital-stock" value={input} onChange={(event) => setInput(event.target.value)} maxLength={16} placeholder="6 位代码.SS / .SZ / .BJ" /><Button type="primary" disabled={!normalized} loading={query.isFetching} onClick={() => symbol === normalized ? void query.refetch() : setSymbol(normalized)}>查询资金流</Button></div>{symbol ? <HistoryChart query={query} title={`${symbol} · 个股资金流`} fields={STOCK_FLOW_FIELDS} /> : null}</>;
 }
 function ExtraMarketData({ userId }) {
   const [opened, setOpened] = useState({});
@@ -123,5 +123,5 @@ function ExtraMarketData({ userId }) {
 }
 export default function MacroCapitalPanel({ userId }) {
   const [tab, setTab] = useState("sector");
-  return <><Tabs activeKey={tab} onChange={setTab} items={[{ key: "sector", label: "板块与机构" }, { key: "history", label: "北向与两融" }, { key: "extra", label: "更多市场数据" }]} />{tab === "sector" ? <FundFlow userId={userId} /> : tab === "history" ? <CapitalHistory userId={userId} /> : <ExtraMarketData userId={userId} />}</>;
+  return <><Tabs activeKey={tab} onChange={setTab} items={[{ key: "sector", label: "板块与机构" }, { key: "history", label: "北向与两融" }, { key: "extra", label: "人气、ETF 与个股" }]} />{tab === "sector" ? <FundFlow userId={userId} /> : tab === "history" ? <CapitalHistory userId={userId} /> : <ExtraMarketData userId={userId} />}</>;
 }

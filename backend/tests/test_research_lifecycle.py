@@ -177,6 +177,7 @@ def test_schedule_resumes_without_duplicate_jobs(monkeypatch):
     monkeypatch.setattr('app.research_worker.users_store.list_users', lambda: [SimpleNamespace(id=1), SimpleNamespace(id=2)])
     (settings.data_dir / 'watchlists').mkdir()
     (settings.data_dir / 'watchlists' / '1.json').write_text('[]')
+    (settings.data_dir / 'watchlists' / '2.json').write_text('{"symbols":["600036.SS"]}')
     now = datetime(2026, 10, 19, 17, tzinfo=SHANGHAI_TZ)
     first = schedule_due(now)
     second = schedule_due(now)

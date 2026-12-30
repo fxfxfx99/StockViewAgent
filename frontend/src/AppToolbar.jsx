@@ -37,6 +37,8 @@ export default function AppToolbar({ active = "market", settingsAction, user, au
       <div className="sva-app-toolbar__actions">
         <Dropdown trigger={["click"]} menu={{ items: [
           { key: "today", icon: <RadarChartOutlined />, label: <Link to="/today">今日变化</Link> },
+          { key: "screener", icon: <RadarChartOutlined />, label: <Link to="/screener">智能选股</Link> },
+          { key: "portfolio", icon: <FundOutlined />, label: <Link to="/portfolio">持仓与风险</Link> },
           { key: "lab", icon: <ExperimentOutlined />, label: <Link to="/lab">量化实验室</Link> },
           { key: "strategies", icon: <BookOutlined />, label: <Link to="/strategies">策略与知识库</Link> },
           { key: "macro", icon: <FundOutlined />, label: <Link to="/macro">市场研判</Link> },

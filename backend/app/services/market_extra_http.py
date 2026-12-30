@@ -413,8 +413,9 @@ def fetch_kline_bundle_secondary_sync(
     *,
     provider_symbol: str | None = None,
 ) -> dict[str, Any]:
-    """同步：供 asyncio.to_thread；腾讯 fqkline 前复权日/周/月。"""
+    """腾讯前复权个股日/周/月线，或指定指数的原始点位。"""
     from app.services.eastmoney_market import _build_metrics
+    from app.services.market_catalog import MARKET_CATALOG
 
     sym = symbol.strip().upper()
     m = _A_SHARE_RE.match(sym)
@@ -440,6 +441,15 @@ def fetch_kline_bundle_secondary_sync(
 
     block = (data.get("data") or {}).get(tpre) or {}
     rows = block.get(arr_key) or []
+    # Indices have no corporate-action adjustment. Tencent returns day/week/month
+    # even for a qfq request. Never substitute raw bars for an equity's qfq data.
+    is_index = bool(provider_symbol) and any(
+        item["symbol"] == sym and item["asset_class"] == "equity_index"
+        and any(p["id"] == "tencent" and p["symbol"] == tpre for p in item["providers"])
+        for item in MARKET_CATALOG.values()
+    )
+    if is_index and not rows:
+        rows = block.get(kparam) or []
     candles = _tencent_rows_to_candles(rows, sym)
     if not candles:
         raise ValueError("腾讯行情未返回 K 线数据")
@@ -465,7 +475,8 @@ def fetch_kline_bundle_secondary_sync(
     if eff not in _DAILY_PLUS_INTERVALS:
         eff = "1d"
     metrics = _build_metrics(sym, candles, q, eff)
-    metrics["data_source"] = "腾讯财经 web.ifzq.gtimg.cn fqkline（前复权，主源失败兜底）"
+    basis = "指数点位" if is_index else "前复权"
+    metrics["data_source"] = f"腾讯财经 web.ifzq.gtimg.cn fqkline（{basis}，主源失败兜底）"
     return {
         "symbol": sym,
         "range": range_param,
@@ -474,6 +485,7 @@ def fetch_kline_bundle_secondary_sync(
         "candles": candles,
         "metrics": metrics,
         "kline_source": "tencent_fallback",
+        "price_basis": "raw" if is_index else "qfq",
     }
 
 

@@ -1,0 +1,29 @@
+.screener-layout { min-height: 100vh; height: auto; background: var(--sva-bg); font-family: var(--sva-font); }
+.screener-content { width: 100%; max-width: var(--sva-content-max); margin: 0 auto; padding: var(--sva-page-padding) var(--sva-page-padding) 48px; }
+.screener-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.screener-content h1.ant-typography { font-family: var(--sva-font-display); font-size: var(--sva-title-size); margin: 0; }
+.screener-content :is(h2,h3) { margin: 0; font-size: var(--sva-font-lg); font-weight: 600; color: var(--sva-text); }
+.screener-content h3 { font-size: var(--sva-font-base); }
+.screener-grid { display: grid; grid-template-columns: minmax(320px, 32%) minmax(0, 1fr); gap: var(--sva-space-4); margin-top: var(--sva-space-4); align-items: start; }
+.screener-grid > section { min-width: 0; background: var(--sva-surface); border: 1px solid var(--sva-separator); border-radius: var(--sva-radius); padding: var(--sva-space-4); }
+.screener-grid .screener-row { margin-bottom: 12px; }
+.screener-grid label:not(.ant-checkbox-wrapper) { color: var(--sva-text-secondary); font-size: var(--sva-font-sm); }
+.screener-grid > section:first-child label { display: grid; gap: 4px; margin: 12px 0; }
+.screener-condition { display: grid; grid-template-columns: minmax(0, 1fr) 132px 28px; gap: 4px; margin: 6px 0; }
+.screener-condition .ant-space-compact .ant-select { min-width: 58px; }
+.screener-condition .ant-input-number { min-width: 0; }
+.screener-condition .ant-btn { padding: 0; }
+.screener-grid .ant-btn-link { padding-inline: 0; }
+.screener-grid .ant-btn-link + .screener-row { margin-top: 16px; }
+.screener-note { color: var(--sva-text-secondary); font-size: var(--sva-font-sm); }
+.screener-output, .screener-table { margin-top: 16px; }
+.screener-output p, .screener-table { overflow-wrap: anywhere; }
+.screener-disabled { opacity: .75; pointer-events: none; }
+.screener-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.screener-content summary { cursor: pointer; color: var(--sva-text-secondary); font-size: var(--sva-font-sm); }
+@media (max-width: 980px) { .screener-grid { grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 520px), (min-width: 981px) and (max-width: 1350px) {
+  .screener-condition { grid-template-columns: minmax(0,1fr) 28px; margin-bottom: 12px; }
+  .screener-condition > :nth-child(2) { grid-row: 2; }
+  .screener-condition .ant-input-number { width: 100%; }
+}

@@ -39,16 +39,12 @@ function fmtPrice(value) {
   return Number(value).toFixed(2);
 }
 
-function shortCode(symbol) {
-  const s = String(symbol || "");
-  const m = s.match(/^(\d{6})\./);
-  return m ? m[1] : s;
-}
-
 /**
  * 左侧自选股侧栏（同花顺风格：搜索即加、点选切换、批量粘贴/Excel）。
  */
 export default function WatchlistSidebar({
+  standalone = false,
+  loadError,
   collapsed,
   onCollapsedChange,
   mobile = false,
@@ -67,6 +63,7 @@ export default function WatchlistSidebar({
   stockOptions,
   fetchStockOptions,
   selectedSymbol,
+  selectedName,
   onSelectSymbol,
   onAddFromSearch,
   onRemoveSymbol,
@@ -82,17 +79,18 @@ export default function WatchlistSidebar({
   const [xlsxLoading, setXlsxLoading] = useState(false);
   const editingDisabled = disabled || loadingList || savingList || importLoading || xlsxLoading;
 
+  const count = loadingList || loadError ? null : symbols.length;
   const rows = useMemo(
     () =>
       (symbols || []).map((sym) => {
         const profile = watchProfiles?.[sym] || {};
         const px = priceContext?.[sym] || {};
-        const name = String(profile.name || px.name || "").trim() || shortCode(sym);
+        const name = String(profile.name || px.name || (sym === selectedSymbol ? selectedName : "") || "").trim() || sym;
         const changePct = px.latest_change_pct ?? px.change_pct ?? px.pct_chg ?? px.change_1d_pct;
         const price = px.latest_price ?? px.last_close;
         return { sym, name, changePct, price };
       }),
-    [symbols, watchProfiles, priceContext]
+    [symbols, watchProfiles, priceContext, selectedSymbol, selectedName]
   );
 
   const runBatchImport = async () => {
@@ -144,13 +142,16 @@ export default function WatchlistSidebar({
           onClick={() => onCollapsedChange(false)} />
       </Tooltip>
       <span className="market-watchlist__rail-title">自选</span>
-      <span className="market-watchlist__count">{symbols.length}</span>
+      <span className="market-watchlist__count">{count}</span>
     </aside>;
   }
 
+  if (standalone && loadingList) return <Spin aria-label="读取自选股" />;
+  if (standalone && loadError) return <Button onClick={() => reloadWatchlist()}>重新读取自选股</Button>;
+
   const content = <aside className={`market-watchlist${mobile ? " market-watchlist--drawer" : ""}`} aria-label="自选股列表">
-    {!mobile ? <div className="market-watchlist__heading">
-      <h2>自选股 <span>{symbols.length}</span></h2>
+    {standalone ? <h1>添加自选股</h1> : !mobile ? <div className="market-watchlist__heading">
+      <h2>自选股 <span>{count}</span></h2>
       <Tooltip title="收起自选股">
         <Button type="text" size="small" icon={<MenuFoldOutlined />} aria-label="收起自选股"
           onClick={() => onCollapsedChange(true)} />
@@ -179,29 +180,31 @@ export default function WatchlistSidebar({
         <Input prefix={<SearchOutlined aria-hidden="true" />} placeholder="搜索名称或代码"
           aria-label="搜索股票名称或代码" allowClear />
       </AutoComplete>
-      <Button icon={<PlusOutlined />} aria-label="添加股票" disabled={editingDisabled}
+      <Button type={standalone && !batchOpen ? "primary" : "default"} icon={<PlusOutlined />} aria-label="添加股票" disabled={editingDisabled}
         loading={savingList || stockIndexLoading}
-        onClick={() => onAddFromSearch(draft, { clearDraft: true })} />
+        onClick={() => onAddFromSearch(draft, { clearDraft: true })}>{standalone ? "添加" : null}</Button>
     </div>
 
-    <Spin spinning={loadingList || stockIndexLoading} wrapperClassName="market-watchlist__list-wrap">
+    {!standalone && <Spin spinning={loadingList || stockIndexLoading} wrapperClassName="market-watchlist__list-wrap">
       <div className="market-watchlist__list">
         {!rows.length ? <div className="market-watchlist__empty">
-          <SearchOutlined aria-hidden="true" />
-          <strong>还没有自选股</strong>
-          <p>搜索名称或代码添加，也可批量导入。</p>
+          暂无自选股
         </div> : rows.map((row) => {
           const active = row.sym === selectedSymbol;
           return <div key={row.sym} className={`market-watchlist__row${active ? " is-active" : ""}`}>
             <button type="button" className="market-watchlist__select" aria-pressed={active}
-              aria-label={`${row.name} ${row.sym}`} onClick={() => onSelectSymbol(row.sym)}>
+              aria-label={row.name === row.sym ? row.sym : `${row.name} ${row.sym}`} onClick={() => onSelectSymbol(row.sym)}>
               <span className="market-watchlist__identity">
                 <span className="market-watchlist__name" title={row.name}>{row.name}</span>
-                <span className="market-watchlist__symbol">{row.sym}</span>
+                {row.name !== row.sym && <span className="market-watchlist__symbol">{row.sym}</span>}
               </span>
               <span className={`market-watchlist__quote ${pctTone(row.changePct)}`}>
-                <span className="market-watchlist__price">{fmtPrice(row.price)}</span>
-                <span className="market-watchlist__change">{fmtPct(row.changePct)}</span>
+                {row.price == null && row.changePct == null ? (
+                  priceContextLoading && <span className="market-watchlist__change">读取中</span>
+                ) : <>
+                  <span className="market-watchlist__price">{fmtPrice(row.price)}</span>
+                  <span className="market-watchlist__change">{fmtPct(row.changePct)}</span>
+                </>}
               </span>
             </button>
             <Tooltip title={`移除 ${row.name}`}>
@@ -212,34 +215,34 @@ export default function WatchlistSidebar({
           </div>;
         })}
       </div>
-    </Spin>
+    </Spin>}
 
     <footer className="market-watchlist__footer">
       <div className="market-watchlist__actions">
-        <Button icon={<ReloadOutlined />} loading={priceContextLoading} disabled={disabled || !symbols.length}
-          onClick={() => void onRefreshQuotes?.()}>刷新行情</Button>
-        <Button icon={<ImportOutlined />} aria-expanded={batchOpen} aria-controls={batchId}
+        {!standalone && <Button icon={<ReloadOutlined />} loading={priceContextLoading} disabled={disabled || !symbols.length}
+          onClick={() => void onRefreshQuotes?.()}>刷新行情</Button>}
+        <Button type={standalone ? "text" : "default"} icon={<ImportOutlined />} aria-expanded={batchOpen} aria-controls={batchId}
           onClick={() => setBatchOpen((value) => !value)}>批量导入</Button>
       </div>
       <div className="market-watchlist__import" id={batchId} hidden={!batchOpen}>
         <Input.TextArea value={batchText} onChange={(e) => setBatchText(e.target.value)}
-          autoSize={{ minRows: 3, maxRows: 5 }} placeholder="600519 000001，或粘贴多行代码"
+          autoSize={{ minRows: 3, maxRows: 5 }} placeholder="粘贴股票代码，用空格或换行分隔"
           aria-label="批量导入股票代码" disabled={editingDisabled} />
         <Space size={8} wrap>
           <Button size="small" type="primary" icon={<ImportOutlined />} loading={importLoading}
-            disabled={editingDisabled} onClick={() => void runBatchImport()}>合并到自选</Button>
+            disabled={editingDisabled} onClick={() => void runBatchImport()}>导入代码</Button>
           <Upload accept=".xlsx" disabled={editingDisabled} showUploadList={false} beforeUpload={beforeUploadXlsx}>
-            <Button size="small" icon={<FileExcelOutlined />} loading={xlsxLoading} disabled={editingDisabled}>Excel</Button>
+            <Button size="small" icon={<FileExcelOutlined />} loading={xlsxLoading} disabled={editingDisabled}>导入 Excel</Button>
           </Upload>
         </Space>
-        <p>仅合并新代码 · Excel 最大 2 MB</p>
+        <p>仅添加新代码 · .xlsx 上限 2 MB</p>
       </div>
       <Button className="market-watchlist__index" type="text" size="small" disabled={disabled}
         loading={stockIndexLoading} onClick={() => void onRebuildUniverse?.()}>更新股票检索库</Button>
     </footer>
   </aside>;
 
-  return mobile ? <Drawer title={`自选股 · ${symbols.length}`} placement="left" open={mobileOpen}
+  return mobile ? <Drawer title={count == null ? "自选股" : `自选股 · ${count}`} placement="left" open={mobileOpen}
     onClose={onMobileClose} width="min(320px, calc(100vw - 28px))" rootClassName="market-watchlist-drawer"
     styles={{ body: { padding: 0 } }} destroyOnHidden={false}>{content}</Drawer> : content;
 }

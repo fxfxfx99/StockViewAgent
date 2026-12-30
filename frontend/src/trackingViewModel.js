@@ -25,6 +25,7 @@ export function normalizeTrackingSymbol(value) {
   const raw = String(value || "").trim().toUpperCase().replace(/\.SH$/, ".SS");
   if (/^\d{6}\.(SS|SZ|BJ)$/.test(raw)) return raw;
   if (!/^\d{6}$/.test(raw)) return "";
+  if (raw.startsWith("920")) return `${raw}.BJ`;
   if (/^[69]/.test(raw)) return `${raw}.SS`;
   if (/^[03]/.test(raw)) return `${raw}.SZ`;
   if (/^[48]/.test(raw)) return `${raw}.BJ`;
@@ -103,12 +104,12 @@ export function trackingError(error) {
 export function trackingStatusNotices(status) {
   if (!status) return [];
   const notices = [];
-  if (status.automatic_enabled === false) notices.push({ key: "paused", type: "warning", title: "自动跟踪已停止", text: "可点击“检查本地变化”手动更新。" });
-  else if (status.worker?.healthy === false) notices.push({ key: "worker", type: "warning", title: "后台跟踪未连接", text: "可手动检查本地变化。" });
+  if (status.automatic_enabled === false) notices.push({ key: "paused", type: "warning", title: "自动跟踪已停止" });
+  else if (status.worker?.healthy === false) notices.push({ key: "worker", type: "warning", title: "后台跟踪未连接" });
   for (const [key, label] of [["news", "新闻"], ["calendar", "日历"]]) {
     const source = status[key];
     if (source && ["error", "failed", "partial", "stale", "unavailable", "limited"].includes(source.status)) {
-      notices.push({ key, type: "warning", title: `${label}覆盖受限`, text: source.message || "当前使用已归档数据，请核对采集时间。" });
+      notices.push({ key, type: "warning", title: `${label}覆盖受限`, text: String(source.message || "").replace(/，覆盖不足。?$/, "") || "请核对归档数据的采集时间。" });
     }
     if (source?.pending) notices.push({ key: `${key}-pending`, type: "info", title: `${label}仍有修订待处理`, text: "可再次检查本地变化。" });
   }

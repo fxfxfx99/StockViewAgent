@@ -5,7 +5,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import App from "./App.jsx";
 import { SetupPage } from "./ConfigConsole.jsx";
-import { AuthProvider } from "./AuthContext.jsx";
+import { AuthProvider, useAuth } from "./AuthContext.jsx";
 import AuthGate from "./AuthGate.jsx";
 import { queryClient } from "./queryClient.js";
 import { ThemeModeProvider } from "./ThemeModeProvider.jsx";
@@ -21,6 +21,16 @@ const ResearchWorkspace = lazy(() => import("./ResearchWorkspace.jsx"));
 const ResearchLab = lazy(() => import("./ResearchLab.jsx"));
 const EconomicCalendar = lazy(() => import("./EconomicCalendar.jsx"));
 const DataCenter = lazy(() => import("./DataCenter.jsx"));
+const Portfolio = lazy(() => import("./Portfolio.jsx"));
+const StockScreener = lazy(() => import("./StockScreener.jsx"));
+
+function PrivateTool({ page: Page }) {
+  const { user } = useAuth();
+  return <Suspense fallback={<div className="sva-boot"><Spin size="large" /></div>}>
+    {user?.id != null && <Page key={user.id} userKey={user.id} />}
+  </Suspense>;
+}
+
 const TodayPage = lazy(() => import("./TodayPage.jsx"));
 const OverseasNews = lazy(() => import("./OverseasNews.jsx"));
 const MacroWorkspace = lazy(() => import("./MacroWorkspace.jsx"));
@@ -41,6 +51,8 @@ ReactDOM.createRoot(document.getElementById("root")).render(
                 <Routes>
                   <Route path="/strategies/:strategyId?" element={<Suspense fallback={<div className="sva-boot"><Spin size="large" aria-label="加载策略知识库" /></div>}><StrategyWorkspace /></Suspense>} />
                   <Route path="/learn" element={<Suspense fallback={<div className="sva-boot"><Spin size="large" aria-label="加载学习入门" /></div>}><LearningCenter /></Suspense>} />
+                  <Route path="/screener" element={<PrivateTool page={StockScreener} />} />
+                  <Route path="/portfolio" element={<PrivateTool page={Portfolio} />} />
                   <Route path="/today" element={<Suspense fallback={<div className="sva-boot"><Spin size="large" aria-label="加载今日变化" /></div>}><TodayPage /></Suspense>} />
                   <Route path="/research" element={<Suspense fallback={<div className="sva-boot"><Spin size="large" aria-label="加载研究工作区" /></div>}><ResearchWorkspace /></Suspense>} />
                   <Route path="/lab" element={<Suspense fallback={<div className="sva-boot"><Spin size="large" aria-label="加载量化研究实验室" /></div>}><ResearchLab /></Suspense>} />

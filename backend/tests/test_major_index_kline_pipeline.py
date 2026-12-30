@@ -2,6 +2,7 @@ import asyncio
 import time
 from datetime import datetime, timezone
 
+import httpx
 import pytest
 
 from app.services import kline_pipeline
@@ -45,6 +46,30 @@ def test_major_index_falls_back_to_tencent_with_index_symbol(monkeypatch):
     out = asyncio.run(kline_pipeline.fetch_major_index_kline_with_fallbacks("SH_COMP", "1y", "1d"))
     assert out["index_key"] == "SH_COMP"
     assert out["kline_source"] == "tencent_index_fallback"
+
+
+@pytest.mark.parametrize(("interval", "key"), [("1d", "day"), ("1wk", "week"), ("1mo", "month")])
+def test_tencent_unprefixed_prices_are_only_valid_for_matching_indices(monkeypatch, interval, key):
+    # For indices Tencent replies with day/week/month even when qfq was requested.
+    def respond(request):
+        symbol, kind, *_, adjustment = request.url.params["param"].split(",")
+        assert kind == key and adjustment == "qfq"
+        rows = {key: [["2025-10-10", "3000", "3020", "3030", "2990", "100"]]}
+        if symbol == "sh600519":
+            rows["qfq" + key] = [["2025-10-10", "1200", "1230", "1300", "1180", "100"]]
+        return httpx.Response(200, json={"data": {symbol: rows}})
+
+    market = kline_pipeline.market_extra_http
+    monkeypatch.setattr(market, "_sync_client", lambda: httpx.Client(transport=httpx.MockTransport(respond)))
+    fetch = market.fetch_kline_bundle_secondary_sync
+    index = fetch("000300.SS", "1y", interval, provider_symbol="sh000300")
+    assert index["price_basis"] == "raw" and index["candles"][0]["c"] == 3020
+    assert "指数点位" in index["metrics"]["data_source"]
+    stock = fetch("600519.SS", "1y", interval)
+    assert stock["price_basis"] == "qfq" and stock["candles"][0]["c"] == 1230
+    for provider in (None, "sz000001", "sh000001"):
+        with pytest.raises(ValueError, match="未返回 K 线数据"):
+            fetch("000001.SZ", "1y", interval, provider_symbol=provider)
 
 
 def test_expired_index_cache_refreshes_and_failed_refresh_preserves_observation(monkeypatch):

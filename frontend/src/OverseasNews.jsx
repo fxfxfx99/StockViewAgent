@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Badge, Button, Input, Layout, Pagination, Select, Spin } from "antd";
-import GlobalOutlined from "@ant-design/icons/es/icons/GlobalOutlined";
 import LinkOutlined from "@ant-design/icons/es/icons/LinkOutlined";
 import SearchOutlined from "@ant-design/icons/es/icons/SearchOutlined";
 import { Link } from "react-router-dom";
@@ -57,11 +56,11 @@ function NewsItem({ item }) {
       <span className="overseas-publisher">{item.source || item.source_id || "来源未标注"}</span>
       {item.transport ? <span>{overseasTransport(item.transport)}</span> : null}
     </div>
-    <h2>{url ? <a href={url} target="_blank" rel="noopener noreferrer">{title}</a> : title}</h2>
+    <h2>{url ? <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`查看原文：${title}`}>{title} <LinkOutlined aria-hidden="true" /></a> : title}</h2>
     {summary && summary !== title ? <p className="overseas-item-summary">{summary}</p> : null}
     <div className="overseas-item-footer">
       <div className="overseas-item-times"><span>发布 {overseasTime(item.published_ts)}</span><span>采集 {overseasTime(item.fetched_at)}</span></div>
-      {url ? <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`查看原文：${title}`}>查看原文 <LinkOutlined aria-hidden="true" /></a> : <span>原文链接不可用</span>}
+      {!url ? <span>原文链接不可用</span> : null}
     </div>
   </article>;
 }
@@ -95,10 +94,11 @@ function OverseasNewsContent() {
     refetchOnWindowFocus: false,
   });
   const items = news.data?.items || EMPTY;
-  const sources = status.data?.sources || OVERSEAS_SOURCES;
-  const total = news.data?.total || 0;
+  const sources = status.data?.sources || EMPTY;
+  const filterOptions = sources.length ? sources : OVERSEAS_SOURCES;
+  const total = news.data?.total;
   const filtered = Boolean(source || query);
-  const empty = overseasEmptyState({ filtered, enabled: status.data?.enabled, hasError: news.isError });
+  const empty = overseasEmptyState({ filtered, enabled: status.data?.enabled, running: status.isError ? undefined : status.data?.running, isAdmin: user?.role === "admin", hasError: news.isError });
   const resourceReason = status.data?.resources?.pressure ? "high_memory" : status.data?.reason;
   const cycleLabel = status.isError ? "采集状态不可用" : !status.data ? "读取采集状态中" : !status.data.enabled ? "自动采集未启用" : resourceReason && COLLECTION_REASONS[resourceReason] ? "采集暂缓" : status.data.collecting ? "采集中" : status.data.running === false ? "采集服务未运行" : "等待下次采集";
   const refreshing = news.isFetching || status.isFetching;
@@ -108,31 +108,31 @@ function OverseasNewsContent() {
     <AppToolbar active="news" user={user} authRequired={authRequired} onLogout={logout} settingsAction={<ConfigConsoleButton isAdmin={user?.role === "admin"} />} />
     <Layout.Content className="overseas-content">
       <div className="overseas-heading">
-        <div><h1>海外快讯</h1><p>公开财经资讯，可能延迟，不含付费终端完整实时流。</p></div>
-        {user?.role === "admin" ? <Link to="/data">后台采集设置 ↗</Link> : null}
+        <div><h1>海外快讯</h1><p>公开资讯可能延迟。</p></div>
+        {user?.role === "admin" ? <Link to="/data?tab=collection">采集设置</Link> : null}
       </div>
 
-      <DisplayRefreshControl polling={polling} refreshing={refreshing} onRefresh={() => { void news.refetch(); void status.refetch(); }} />
       <div className="overseas-status-bar">
-        <Badge status={status.isError ? "warning" : status.data?.enabled ? "processing" : "default"} text={cycleLabel} />
-        {status.data?.poll_interval_sec ? <span>后台检查间隔 {status.data.poll_interval_sec} 秒</span> : null}
-        <span>最近采集 {overseasTime(status.data?.last_cycle_at)}</span>
-        <span>北京时间 UTC+8</span>
+        <DisplayRefreshControl polling={polling} refreshing={refreshing} onRefresh={() => { void news.refetch(); void status.refetch(); }} />
+        <Badge status={status.isError || (status.data?.enabled && status.data.running === false) ? "warning" : status.data?.collecting ? "processing" : "default"} text={cycleLabel} />
+        {status.data?.enabled && status.data.running && status.data.poll_interval_sec ? <span>后台检查间隔 {status.data.poll_interval_sec} 秒</span> : null}
+        {status.data?.last_cycle_at ? <span>最近采集 {overseasTime(status.data.last_cycle_at)}</span> : null}
+        {status.data?.last_cycle_at || news.data?.updated_at || items.length > 0 ? <span>北京时间</span> : null}
       </div>
       {status.isError ? <Alert className="overseas-alert" type="warning" showIcon message={`来源状态读取失败：${api.getApiErrorMessage(status.error)}`} /> : null}
       {resourceReason && COLLECTION_REASONS[resourceReason] ? <Alert className="overseas-alert" type="warning" showIcon message={COLLECTION_REASONS[resourceReason]} /> : null}
-      <SourceHealth sources={sources} />
+      {sources.length ? <SourceHealth sources={sources} /> : null}
 
       <section className="overseas-feed" aria-label="海外财经新闻">
         <div className="overseas-filters">
-          <div className="overseas-filter-field"><label htmlFor="overseas-source">新闻来源</label><Select id="overseas-source" value={source} onChange={(value) => { setSource(value); setPage(1); }} options={[{ value: "", label: "全部来源" }, ...sources.map((entry) => ({ value: entry.id, label: entry.label }))]} /></div>
+          <div className="overseas-filter-field"><label htmlFor="overseas-source">新闻来源</label><Select id="overseas-source" value={source} onChange={(value) => { setSource(value); setPage(1); }} options={[{ value: "", label: "全部来源" }, ...filterOptions.map((entry) => ({ value: entry.id, label: entry.label }))]} /></div>
           <div className="overseas-filter-field overseas-search"><label htmlFor="overseas-search">搜索消息</label><Input id="overseas-search" allowClear maxLength={200} prefix={<SearchOutlined aria-hidden="true" />} value={search} placeholder="搜索标题或摘要" onChange={(event) => setSearch(event.target.value)} /></div>
           {filtered || search ? <Button onClick={clearFilters}>清除筛选</Button> : null}
         </div>
-        <div className="overseas-feed-meta"><span>{news.data ? `${total.toLocaleString()} 条归档${filtered ? " · 已筛选" : ""}` : "正在读取归档"}</span><span>归档更新 {overseasTime(news.data?.updated_at)}</span></div>
+        {total > 0 || news.data?.updated_at ? <div className="overseas-feed-meta">{total > 0 ? <span>{total.toLocaleString()} 条{filtered ? "匹配" : "归档"}</span> : null}{news.data.updated_at ? <span>归档更新 {overseasTime(news.data.updated_at)}</span> : null}</div> : null}
         {news.isError ? <Alert className="overseas-alert" type="warning" showIcon message={`${items.length ? "更新失败，显示上次结果。" : "消息读取失败。"}${api.getApiErrorMessage(news.error)}`} action={<Button size="small" onClick={() => void news.refetch()}>重试</Button>} /> : null}
-        {news.isPending ? <div className="overseas-empty" role="status"><Spin /><p>正在读取海外快讯…</p></div> : items.length ? <div className="overseas-items">{items.map((item) => <NewsItem key={item.id} item={item} />)}</div> : <div className="overseas-empty"><GlobalOutlined aria-hidden="true" /><h2>{page > 1 ? "本页暂无消息" : empty.title}</h2><p>{page > 1 ? "返回第一页查看最新消息。" : empty.description}</p>{page > 1 ? <Button onClick={() => setPage(1)}>返回第一页</Button> : filtered ? <Button onClick={clearFilters}>清除筛选</Button> : null}</div>}
-        {total > OVERSEAS_PAGE_SIZE || page > 1 ? <div className="overseas-pagination"><Pagination current={page} total={total} pageSize={OVERSEAS_PAGE_SIZE} showSizeChanger={false} onChange={setPage} showLessItems /></div> : null}
+        {news.isPending ? <div className="overseas-empty" role="status"><Spin /><p>正在读取海外快讯…</p></div> : items.length ? <div className="overseas-items">{items.map((item) => <NewsItem key={item.id} item={item} />)}</div> : !news.isError ? <div className="overseas-empty"><h2>{page > 1 ? "本页暂无消息" : empty.title}</h2>{page > 1 ? <Button onClick={() => setPage(1)}>返回第一页</Button> : <p>{empty.description}</p>}</div> : null}
+        {total != null && (total > OVERSEAS_PAGE_SIZE || page > 1) ? <div className="overseas-pagination"><Pagination current={page} total={total} pageSize={OVERSEAS_PAGE_SIZE} showSizeChanger={false} onChange={setPage} showLessItems /></div> : null}
       </section>
     </Layout.Content>
   </Layout>;

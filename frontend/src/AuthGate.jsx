@@ -4,7 +4,7 @@ import { useAuth } from "./AuthContext.jsx";
 import { getApiErrorMessage } from "./api.js";
 import ThemeModeToggle from "./ThemeModeToggle.jsx";
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 const USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,32}$/;
 
 function LoginForm() {
@@ -29,10 +29,9 @@ function LoginForm() {
   return (
     <Card className="sva-auth-card" variant="borderless">
       <div className="sva-auth-heading">
-        <span className="sva-brand">StockViewAgent</span>
+        <h1 className="sva-brand">StockViewAgent</h1>
         <ThemeModeToggle />
       </div>
-      <Title level={2}>{isRegistration ? "创建试用账号" : "登录"}</Title>
       {registrationEnabled ? (
         <Segmented
           block
@@ -66,15 +65,12 @@ function LoginForm() {
           <Input.Password autoComplete={isRegistration ? "new-password" : "current-password"} maxLength={isRegistration ? 128 : 256} placeholder={isRegistration ? "至少 10 个字符" : undefined} />
         </Form.Item>
         <Button block type="primary" htmlType="submit" loading={submitting}>
-          {isRegistration ? "注册并开始试用" : "登录"}
+          {isRegistration ? "创建试用账号" : "登录"}
         </Button>
       </Form>
-      <Alert
-        type="info"
-        showIcon
-        message="模型解读需在「设置」配置 API Key"
-        description="模型及付费数据源由服务商计费。"
-      />
+      <Text type="secondary" className="sva-auth-footnote">
+        模型与付费数据源由服务商计费。
+      </Text>
     </Card>
   );
 }

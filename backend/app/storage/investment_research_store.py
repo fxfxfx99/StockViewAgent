@@ -246,6 +246,13 @@ def delete_question(uid, identifier, revision):
 
 def _add_material(db, uid, dossier, payload):
     _active(dossier)
+    if payload.get("kind") == "filing":
+        if dossier["target_type"] != "stock" or dossier["target_code"] != payload["filing"]["symbol"]:
+            raise ResearchConflict("研究对象已变化，不能导入其他股票的财报")
+        for row in db.execute("SELECT payload FROM materials WHERE user_id=? AND dossier_id=? AND deleted=0", (uid, dossier["id"])):
+            prior = _payload(row)
+            if prior.get("kind") == "filing" and all(prior.get(key) == payload[key] for key in ("filing", "pages", "metrics")):
+                return {**prior, "deduplicated": True}
     if payload.get("monitor_run_id"):
         old = db.execute("SELECT payload,deleted FROM materials WHERE user_id=? AND dossier_id=? AND monitor_run_id=?", (uid, dossier["id"], payload["monitor_run_id"])).fetchone()
         if old:

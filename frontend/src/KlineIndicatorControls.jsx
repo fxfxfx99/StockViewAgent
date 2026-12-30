@@ -66,7 +66,7 @@ export default function KlineIndicatorControls({ settings, onChange, compact = f
   const [tab, setTab] = useState("display");
   const [expanded, setExpanded] = useState(["ma"]);
   const draftOwner = useRef(settings);
-  const selectorId = useId(); const draftSubId = useId(); const barsId = useId(); const explanationId = useId();
+  const selectorId = useId(); const draftSubId = useId(); const barsId = useId();
   useEffect(() => {
     if (open && draftOwner.current !== settings) { setOpen(false); setErrors([]); }
   }, [settings, open]);
@@ -97,25 +97,24 @@ export default function KlineIndicatorControls({ settings, onChange, compact = f
   const displayPanel = <div className="kline-settings-display">
     <section><h3>主图叠加</h3><MainToggles main={draft.main} fullLabels onChange={(main) => updateDraft((old) => ({ ...old, main }))} /></section>
     <section><label className="kline-settings-label" htmlFor={draftSubId}>副图指标 <span>最多 3 个，按选择顺序排列</span></label><Select id={draftSubId} mode="multiple" allowClear virtual={false} value={draft.subIndicators} options={subOptions(draft.subIndicators)} placeholder="不显示副图" aria-label="设置副图指标，最多 3 个" onChange={(subIndicators) => { if (subIndicators.length <= 3) updateDraft((old) => ({ ...old, subIndicators })); }} /></section>
-    <section><label className="kline-settings-label" htmlFor={barsId}>初始显示范围</label><Select id={barsId} aria-label="初始显示 K 线根数" value={draft.display.visibleBars} options={KLINE_VISIBLE_BARS.map((value) => ({ value, label: `${value} 根 K 线` }))} onChange={(visibleBars) => updateDraft((old) => ({ ...old, display: { ...old.display, visibleBars } }))} /><p>应用后调整查看范围，已加载的历史数据仍可缩放查看。</p></section>
-    <section className="kline-settings-switches"><label><span><strong>网格线</strong><small>辅助比较价格与指标位置</small></span><Switch aria-label="显示网格线" checked={draft.display.showGrid} onChange={(showGrid) => updateDraft((old) => ({ ...old, display: { ...old.display, showGrid } }))} /></label><label><span><strong>最新价线</strong><small>标记图中最后一根 K 线的收盘价</small></span><Switch aria-label="显示最新价线" checked={draft.display.showLastPrice} onChange={(showLastPrice) => updateDraft((old) => ({ ...old, display: { ...old.display, showLastPrice } }))} /></label></section>
+    <section><label className="kline-settings-label" htmlFor={barsId}>初始显示范围</label><Select id={barsId} aria-label="初始显示 K 线根数" value={draft.display.visibleBars} options={KLINE_VISIBLE_BARS.map((value) => ({ value, label: `${value} 根 K 线` }))} onChange={(visibleBars) => updateDraft((old) => ({ ...old, display: { ...old.display, visibleBars } }))} /></section>
+    <section className="kline-settings-switches"><label><span><strong>网格线</strong></span><Switch aria-label="显示网格线" checked={draft.display.showGrid} onChange={(showGrid) => updateDraft((old) => ({ ...old, display: { ...old.display, showGrid } }))} /></label><label><span><strong>最新收盘价线</strong></span><Switch aria-label="显示最新价线" checked={draft.display.showLastPrice} onChange={(showLastPrice) => updateDraft((old) => ({ ...old, display: { ...old.display, showLastPrice } }))} /></label></section>
   </div>;
-  const parametersPanel = <div className="kline-settings-parameters"><div className="kline-parameters-intro"><p>按 K 线根数计算，周 K 的 20 表示 20 周。</p><Button type="link" size="small" onClick={() => updateDraft(resetIndicatorDraftParameters)}>恢复参数</Button></div><Collapse activeKey={expanded} onChange={setExpanded} items={parameterItems} bordered={false} /><p className="kline-settings-hint">未启用指标也可提前调整参数。恢复参数保留显示范围和图表选择。</p></div>;
+  const parametersPanel = <div className="kline-settings-parameters"><div className="kline-parameters-intro"><p>周期按 K 线根数计算。</p><Button type="link" size="small" onClick={() => updateDraft(resetIndicatorDraftParameters)}>恢复参数</Button></div><Collapse activeKey={expanded} onChange={setExpanded} items={parameterItems} bordered={false} /><p className="kline-settings-hint">恢复参数保留显示设置。</p></div>;
 
   return <div className={`kline-indicator-controls${compact ? " is-compact" : ""}`}>
     <div className="kline-indicator-toolbar">
       <div className="kline-indicator-preset"><span>{preset === "custom" ? "自定义" : "方案"}</span><div className="kline-indicator-presets" role="group" aria-label="图表方案">{KLINE_INDICATOR_PRESETS.map(({ id, label }) => <Button key={id} autoInsertSpace={false} type={preset === id ? "primary" : "default"} aria-pressed={preset === id} onClick={() => change(applyIndicatorPreset(settings, id))}>{label}</Button>)}</div></div>
       <MainToggles main={settings.main} onChange={(main) => change({ ...settings, main })} />
-      <div className="kline-indicator-sub"><label htmlFor={selectorId}>副图</label><Select id={selectorId} mode="multiple" maxTagCount="responsive" allowClear virtual={false} value={selected} options={subOptions(selected)} placeholder="不显示副图" aria-label="副图指标，最多 3 个" aria-describedby={explanationId} onChange={(subIndicators) => { if (subIndicators.length <= 3) change({ ...settings, subIndicators }); }} /></div>
+      <div className="kline-indicator-sub"><label htmlFor={selectorId}>副图</label><Select id={selectorId} mode="multiple" maxTagCount="responsive" allowClear virtual={false} value={selected} options={subOptions(selected)} placeholder="不显示副图" aria-label="副图指标，最多 3 个" onChange={(subIndicators) => { if (subIndicators.length <= 3) change({ ...settings, subIndicators }); }} /></div>
       <Button className="kline-indicator-parameters" icon={<SettingOutlined aria-hidden="true" />} onClick={openSettings}>图表设置</Button>
     </div>
-    <p className="kline-indicator-note" id={explanationId}>指标随 K 线周期重算，数据不足处留空。</p>
     {storageWarning ? <Alert type="warning" showIcon message="设置已应用，但未能保存到浏览器；刷新后可能丢失。" /> : null}
     <Drawer title="图表设置" open={open} onClose={() => setOpen(false)} width={400} rootClassName="kline-settings-drawer" destroyOnHidden footer={<div className="kline-settings-actions"><Button onClick={() => updateDraft(indicatorSettingsToDraft())}>恢复默认</Button><span /><Button autoInsertSpace={false} onClick={() => setOpen(false)}>取消</Button><Button autoInsertSpace={false} type="primary" onClick={apply}>应用</Button></div>}>
       <p className="kline-settings-intro">设置应用于当前页面，按账户保存在本浏览器。</p>
       {errors.length ? <Alert type="error" showIcon role="alert" className="kline-indicator-validation" message="请检查指标参数" description={<ul>{errors.map((error, index) => <li key={`${index}-${error}`}>{error}</li>)}</ul>} /> : null}
       <Tabs activeKey={tab} onChange={setTab} items={[{ key: "display", label: "显示", children: displayPanel }, { key: "parameters", label: "指标参数", children: parametersPanel }]} />
-      <p className="kline-settings-hint">修改后点击“应用”生效。恢复默认会重置全部指标、参数和显示设置。</p>
+      <p className="kline-settings-hint">恢复默认将重置所有指标、参数和显示设置。</p>
     </Drawer>
   </div>;
 }

@@ -42,6 +42,15 @@ CREATE TABLE IF NOT EXISTS tracking_scan_state (
   user_id INTEGER NOT NULL, source TEXT NOT NULL, cursor INTEGER NOT NULL,
   metadata TEXT NOT NULL, updated_at REAL NOT NULL, version INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(user_id,source));
+CREATE TABLE IF NOT EXISTS saved_strategy_signals (
+  user_id INTEGER NOT NULL, thesis_id TEXT NOT NULL, symbol TEXT NOT NULL, strategy_id TEXT NOT NULL,
+  created_at REAL NOT NULL, data_day TEXT NOT NULL, direction TEXT NOT NULL, horizon_max INTEGER NOT NULL,
+  versions TEXT NOT NULL, excluded TEXT, outcomes TEXT NOT NULL DEFAULT '{}',
+  checked_at REAL, complete INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id,thesis_id));
+CREATE UNIQUE INDEX IF NOT EXISTS first_daily_signal
+  ON saved_strategy_signals(user_id,symbol,strategy_id,data_day) WHERE excluded IS NULL;
+CREATE INDEX IF NOT EXISTS pending_saved_signals
+  ON saved_strategy_signals(user_id,complete,checked_at) WHERE excluded IS NULL;
 """
 
 
@@ -59,7 +68,7 @@ def _json(value):
 
 @contextmanager
 def connection():
-    with sqlite_bootstrap.connection(settings.data_dir / "tracking.sqlite3", _SCHEMA) as conn:
+    with sqlite_bootstrap.connection(settings.data_dir / "tracking.sqlite3", _SCHEMA, version=2) as conn:
         yield conn
 
 
@@ -82,6 +91,7 @@ def _event(conn, user_id, thesis, kind, review=None):
 
 
 def create_thesis(user_id, payload):
+    from app.services.decision_signal_scorecard import capture
     from app.services.tracking_evidence import freeze_evidence_refs, validate_signal
 
     value = ThesisCreate.model_validate(payload).model_dump(mode="json")
@@ -95,6 +105,8 @@ def create_thesis(user_id, payload):
         conn.execute("INSERT INTO theses VALUES(?,?,?,?,?,?,?,?,?)", (int(user_id), thesis["id"], thesis["symbol"],
                      thesis["status"], 1, thesis["review_at"], _json(thesis), now, now))
         _event(conn, user_id, thesis, "created")
+        # Keep the scorecard index and the immutable first opinion in one commit.
+        capture(conn, user_id, thesis)
     return thesis
 
 

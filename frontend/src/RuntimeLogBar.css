@@ -8,12 +8,12 @@
   line-height: var(--sva-line-height);
 }
 .runtime-log--card {
-  margin-bottom: var(--sva-space-6);
-  border: 1px solid var(--sva-separator);
-  border-radius: var(--sva-radius);
-  background: var(--sva-surface);
-  overflow: hidden;
+  --sva-runtime-padding: 0;
+  border: 0;
+  background: transparent;
 }
+.runtime-log--card .runtime-log__summary { padding: 0 0 var(--sva-space-4); }
+.runtime-log--card .runtime-log__details { padding: 0; }
 .runtime-log .ant-btn {
   min-height: 36px;
   height: auto;
@@ -40,13 +40,12 @@
   font-weight: 600;
   line-height: var(--sva-line-height-compact);
 }
-.runtime-log__icon { width: 20px; height: 20px; color: var(--sva-accent); }
 .runtime-log__metrics { display: flex; align-items: center; gap: var(--sva-space-6); flex-shrink: 0; margin: 0; }
 .runtime-log__metric { display: flex; align-items: baseline; gap: var(--sva-space-2); }
 .runtime-log__metric dt { color: var(--sva-text-secondary); font-size: var(--sva-font-sm); white-space: nowrap; }
 .runtime-log__metric dd {
   margin: 0;
-  font-size: var(--sva-font-xl);
+  font-size: var(--sva-font-lg);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
@@ -69,13 +68,14 @@
 .runtime-log__controls .ant-segmented-item-label { display: flex; align-items: center; justify-content: center; min-height: 32px; padding-inline: var(--sva-space-2); line-height: var(--sva-line-height-compact); }
 .runtime-log__toggle.ant-btn { color: var(--sva-text-secondary); }
 .runtime-log__details { max-width: var(--sva-content-max); margin-inline: auto; padding: 0 var(--sva-runtime-padding) var(--sva-runtime-padding); border-top: 1px solid var(--sva-separator); }
-.runtime-log__details-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--sva-space-3); padding-block: var(--sva-space-4); color: var(--sva-text-secondary); font-size: var(--sva-font-lg); line-height: var(--sva-line-height-compact); }
-.runtime-log__facts { display: flex; flex-wrap: wrap; gap: var(--sva-space-2) var(--sva-space-4); color: var(--sva-text-secondary); font-size: var(--sva-font-sm); line-height: var(--sva-line-height); }
+.runtime-log__details-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--sva-space-3); padding-block: var(--sva-space-2); color: var(--sva-text-secondary); font-size: var(--sva-font-sm); line-height: var(--sva-line-height-compact); }
+.runtime-log__facts { display: flex; flex-wrap: wrap; gap: var(--sva-space-1) var(--sva-space-4); color: var(--sva-text-secondary); font-size: var(--sva-font-sm); line-height: var(--sva-line-height); }
 .runtime-log__facts strong { font-weight: 500; color: var(--sva-text); }
-.runtime-log__notice { margin: var(--sva-space-3) 0 0; color: var(--sva-text-secondary); font-size: var(--sva-font-sm); line-height: var(--sva-line-height); }
+.runtime-log__notice { margin: var(--sva-space-2) 0 0; color: var(--sva-text-secondary); font-size: var(--sva-font-sm); line-height: var(--sva-line-height); }
+.runtime-log__notice summary { cursor: pointer; }
 .runtime-log__error { color: var(--sva-text); }
 .runtime-log__records { max-height: 360px; overflow: auto; overscroll-behavior: contain; padding: 0; margin: var(--sva-space-4) 0 0; list-style: none; }
-.runtime-log__record { display: grid; grid-template-columns: 108px minmax(0, 1fr) auto; align-items: start; gap: var(--sva-space-3); padding: var(--sva-space-4) 0; border-top: 1px solid var(--sva-separator); line-height: var(--sva-line-height); }
+.runtime-log__record { display: grid; grid-template-columns: 108px minmax(0, 1fr) auto; align-items: start; gap: var(--sva-space-3); padding: var(--sva-space-3) 0; border-top: 1px solid var(--sva-separator); line-height: var(--sva-line-height); }
 .runtime-log__record time { color: var(--sva-text-tertiary); font-size: var(--sva-font-xs); font-variant-numeric: tabular-nums; }
 .runtime-log__record-title { overflow-wrap: anywhere; }
 .runtime-log__record-detail { margin-top: var(--sva-space-1); color: var(--sva-text-secondary); font-size: var(--sva-font-sm); overflow-wrap: anywhere; }

@@ -79,8 +79,6 @@ export function useWatchlistServerState(userId) {
             message.warning(
               "部分公司资料加载失败，可在「公司资料」中刷新"
             );
-          } else {
-            message.success(`已更新 ${added.length} 只股票的公司资料`);
           }
         } catch {
           try {

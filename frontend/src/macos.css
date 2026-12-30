@@ -8,8 +8,6 @@
   padding: 0 var(--sva-page-padding);
   background: var(--sva-header-bg);
   border-bottom: 1px solid var(--sva-separator);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   position: relative;
   z-index: 5;
 }
@@ -51,9 +49,6 @@
   align-items: center;
   padding: 3px;
   gap: 3px;
-  background: var(--sva-fill);
-  border: 1px solid var(--sva-separator);
-  border-radius: 9px;
 }
 .sva-app-nav a {
   display: inline-flex;
@@ -70,7 +65,7 @@
   white-space: nowrap;
 }
 .sva-app-nav a:hover { color: var(--sva-text); background: var(--sva-row-hover); }
-.sva-app-nav a.is-active { color: #fff; background: #007aff; box-shadow: 0 1px 3px rgba(0, 91, 195, 0.18); }
+.sva-app-nav a.is-active { color: var(--sva-link); background: var(--sva-accent-soft); font-weight: 600; }
 .sva-app-nav .anticon { font-size: 14px; }
 
 /* Consistent native-feeling focus, selection and compact controls. */
@@ -79,7 +74,20 @@
   outline-offset: 2px;
 }
 ::selection { background: var(--sva-accent-soft); color: var(--sva-text); }
-.ant-btn-default:not(:disabled) { box-shadow: 0 1px 2px rgba(26, 37, 57, 0.04); }
+/* Elevation is reserved for overlays. Keep keyboard focus and loading feedback. */
+body .ant-card, body .ant-segmented-item-selected, body .ant-segmented-thumb,
+body .ant-switch .ant-switch-handle::before,
+body .ant-select-focused .ant-select-selector { box-shadow: none !important; }
+body .ant-tabs-tab-active .ant-tabs-tab-btn { text-shadow: none; }
+body .ant-badge-status-processing::after, body .ant-progress-status-active .ant-progress-bg::before,
+body .ant-spin-dot-item { animation: none !important; }
+body .ant-spin-dot-item { opacity: 1 !important; }
+body .ant-empty .ant-empty-image { display: none; }
+body .ant-empty { margin-block: var(--sva-space-5); }
+body .ant-alert { border: 0; border-radius: 4px; }
+body .ant-card .ant-card { background: transparent; border: 0; border-radius: 0; }
+body .ant-card .ant-card > .ant-card-head, body .ant-card .ant-card > .ant-card-body { padding-inline: 0; }
+
 .ant-drawer-content, .ant-modal-content { font-family: var(--sva-font); }
 .ant-drawer-header { background: var(--sva-header-bg); }
 .ant-tabs-tab-btn:focus-visible { outline: 2px solid var(--sva-accent); outline-offset: 4px; }
@@ -113,8 +121,12 @@ details > summary { line-height: var(--sva-line-height); }
 @media (max-width: 600px) {
   :root { --sva-header-height: 111px; }
   .sva-app-nav { gap: 2px; padding: 2px; overflow-x: auto; scrollbar-width: none; }
-  .sva-app-nav a { flex: 1 0 auto; min-width: 60px; min-height: 40px; gap: 4px; padding-inline: 8px; font-size: var(--sva-font-xs); }
-  .sva-app-nav .anticon { display: none; }
+  .sva-app-nav a { flex: 1 0 auto; min-width: 40px; min-height: 40px; gap: 4px; padding-inline: 4px; font-size: var(--sva-font-xs); }
+  .sva-app-nav .anticon, .sva-toolbar-divider, .sva-settings-trigger > span:not(.ant-btn-icon) { display: none; }
+  .sva-app-toolbar { padding-inline: 12px; }
+  .sva-app-toolbar__actions .ant-btn, .sva-app-toolbar__leading > .ant-btn { padding-inline: 6px; }
+  .sva-app-brand { font-size: 15px; }
+  .sva-app-toolbar__leading:has(> .ant-btn) .sva-app-brand__mark { display: none; }
   .sva-app-toolbar__actions .ant-btn { min-height: 40px; min-width: 40px; }
   .ant-btn { min-height: 40px; }
   .ant-input:not(textarea), .ant-input-affix-wrapper, .ant-input-number, .ant-picker { min-height: 40px; }
@@ -125,12 +137,16 @@ details > summary { line-height: var(--sva-line-height); }
   .ant-picker-dropdown { left: max(12px, calc((100vw - 288px) / 2)) !important; right: auto !important; }
   .ant-modal .ant-modal-content { padding: 20px 16px; }
   .ant-drawer .ant-drawer-body { padding: 16px; }
-  .sva-panel > .ant-card-head, .ex-transaction-agent-card > .ant-card-head { padding-inline: 16px; }
-  .sva-panel > .ant-card-body, .ex-transaction-agent-card > .ant-card-body { padding: 16px; }
   .sva-panel > .ant-card-head .ant-card-head-wrapper, .ex-transaction-agent-card > .ant-card-head .ant-card-head-wrapper { flex-wrap: wrap; gap: 8px 12px; padding-block: 12px; }
   .sva-panel > .ant-card-head .ant-card-head-title, .ex-transaction-agent-card > .ant-card-head .ant-card-head-title { padding: 0; }
 }
 
+@media (max-width: 365px) {
+  .sva-app-toolbar__leading:has(> .ant-btn) .sva-app-brand__mark { display: block; }
+  .sva-app-brand > span { display: none; }
+  .sva-app-nav { padding: 0; gap: 0; }
+  .sva-app-nav a { padding-inline: 2px; min-width: 34px; }
+}
 @media (prefers-reduced-motion: reduce) {
   html:focus-within { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

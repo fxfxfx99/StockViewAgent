@@ -173,8 +173,8 @@ def _not_analyzed(symbol: str, name: str, status: str, message: str) -> dict[str
             "facts": [], "inferences": [], "uncertainties": [], "analyzed_at": time.time()}
 
 
-def _validated_call(prompt: str, payload: dict[str, Any], model: type, symbols: list[str],
-                    cancel_event: Event | None = None, *, prompt_snapshot: dict | None = None) -> tuple[list[dict[str, Any]] | None, str | None]:
+def analysis_messages(prompt, payload, model, symbols, prompt_snapshot=None):
+    """The offline evaluation fixtures and production share one output contract."""
     prompts = prompt_snapshot["prompts"] if prompt_snapshot is not None else prompt_loader.snapshot_prompts()["prompts"]
     system = prompts["system_prompt"] + "\n\n" + prompts[prompt]
     system += ("\n本地知识规则：context.news_relevance_knowledge 按股票隔离。别名用于主体识别，用户关键词仅是候选线索；"
@@ -205,8 +205,30 @@ def _validated_call(prompt: str, payload: dict[str, Any], model: type, symbols: 
                    "exposure 说明已存特征如何构成本公司暴露，operating_impact 指定收入/成本/利润/现金流指标，valuation_impact 说明预期或估值传导；"
                    "conditions、offsets、watch_points 分别写兑现条件、抵消因素和观察指标。关联为有条件推断，不是收益回归或已验证因果。"
                    "若 matched_factors 为空，feature_impacts 必须为空，明确尚无经特征库支持的公司传导，不能虚构匹配或引用其他股票。")
-    messages = [{"role": "system", "content": system},
+    return [{"role": "system", "content": system},
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+
+
+def validate_analysis_rows(data, model, symbols, payload):
+    if not isinstance(data, list) or len(data) != len(symbols):
+        raise _OutputIssue("$:wrong_result_count")
+    rows = [model.model_validate(row).model_dump() for row in data]
+    codes = [row["stock_code"] for row in rows]
+    if set(codes) != set(symbols) or len(set(codes)) != len(codes):
+        raise _OutputIssue("stock_code:wrong_stock_mapping")
+    if model is ImpactResult:
+        directions = {"positive": "bullish", "neutral": "neutral", "negative": "bearish"}
+        if any(directions[row["sentiment"]] != row["impact_direction"] for row in rows):
+            raise _OutputIssue("impact_direction:inconsistent_sentiment")
+        _validate_evidence(rows, payload)
+        _validate_feature_impacts(rows, payload)
+    return rows
+
+
+def _validated_call(prompt: str, payload: dict[str, Any], model: type, symbols: list[str],
+                    cancel_event: Event | None = None, *, prompt_snapshot: dict | None = None) -> tuple[list[dict[str, Any]] | None, str | None]:
+    messages = analysis_messages(prompt, payload, model, symbols, prompt_snapshot)
+    system = messages[0]["content"]
     retries = max(0, min(_option("analysis_integrity_retries", 1), 3))
     failure = "模型输出未通过结构与证据校验"
     for attempt in range(retries + 1):
@@ -222,18 +244,7 @@ def _validated_call(prompt: str, payload: dict[str, Any], model: type, symbols: 
                 break
         else:
             try:
-                if not isinstance(data, list) or len(data) != len(symbols):
-                    raise _OutputIssue("$:wrong_result_count")
-                rows = [model.model_validate(row).model_dump() for row in data]
-                codes = [row["stock_code"] for row in rows]
-                if set(codes) != set(symbols) or len(set(codes)) != len(codes):
-                    raise _OutputIssue("stock_code:wrong_stock_mapping")
-                if model is ImpactResult:
-                    directions = {"positive": "bullish", "neutral": "neutral", "negative": "bearish"}
-                    if any(directions[row["sentiment"]] != row["impact_direction"] for row in rows):
-                        raise _OutputIssue("impact_direction:inconsistent_sentiment")
-                    _validate_evidence(rows, payload)
-                    _validate_feature_impacts(rows, payload)
+                rows = validate_analysis_rows(data, model, symbols, payload)
                 return rows, None
             except ValidationError as validation:
                 issue = _validation_issue(validation, model)

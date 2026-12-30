@@ -29,6 +29,8 @@ _GUIDE = """# StockViewAgent 本地数据目录
 | --- | --- | --- |
 | `research.sqlite3`、`research/` | 任务、策略版本、实验、数据清单、不可变行情批次、前向模拟、运行用量 | 长期保留，勿单独删改 |
 | `strategy_knowledge.db`、`decision_signals.db` | 正反研究证据和信号评价 | 长期保留 |
+| `portfolio.sqlite3`、`quality.sqlite3`、`stock_picker_agents.db` | 私人交易日志、模型评测、筛选条件及历史快照 | 长期保留，随目录备份与搬迁 |
+| `training_history.sqlite3`、`training_sessions.sqlite3` | 训练行情库、个人模拟炒股记录和冻结行情 | 长期保留，随目录备份与搬迁 |
 | `tracking.sqlite3` | 个人关注判断、不可覆盖的修改与复盘历史、证据快照、变化和阅读状态 | 长期保留，随目录备份与搬迁 |
 | `monitoring.sqlite3` | 用户观察计划、模型验证状态、调用预算、任务、证据报告、站内提醒和人工复盘 | 长期保留，随目录备份与搬迁 |
 | `earnings.sqlite3`、`earnings/` | 正式财报版本、原始PDF、逐页文本、个人解读、任务和调用记录 | 长期保留，随目录备份与搬迁 |

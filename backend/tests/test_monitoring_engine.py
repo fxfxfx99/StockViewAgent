@@ -686,3 +686,32 @@ def test_local_and_overseas_candidates_do_not_attribute_shanghai_index_to_shenzh
     overseas = engine._overseas(terms, now)
     assert len(local) == len(overseas) == 1
     assert local[0]["title"] == overseas[0]["title"] == "个股000001.SZ"
+
+
+def test_local_news_filters_before_limiting_and_ignores_duplicates_and_old_revisions():
+    import json
+    from app.storage import news_store
+
+    news_store.init_db()
+    now = time.time()
+    with news_store._connect() as conn:
+        def add(key, title, rank, duplicate=None):
+            stamp = now - rank
+            conn.execute("INSERT OR IGNORE INTO articles(id,title,link,saved_at,duplicate_of) VALUES(?,?,?,?,?)",
+                         (key, title, "https://example.com", stamp, duplicate))
+            conn.execute("""INSERT INTO article_content_revisions
+              (article_id,content_hash,snapshot_json,published_ts,first_observed_at,recorded_at,origin)
+              VALUES (?,?,?,?,?,?,?)""", (key, key, json.dumps({"title":title}, ensure_ascii=False),
+                                         stamp, stamp, stamp, "archive_write"))
+
+        add("kept", "600519.SH 更正公告", 421)
+        add("old", "600519 误报", 420)
+        add("old", "现已撤回", 419)
+        add("copy", "600519 重复", 418, "kept")
+        for i in range(415):
+            add(str(i), "其它公司的消息", i)
+    hits = engine._local_news(["600519.SS", "600519"], now)
+    assert [row["title"] for row in hits] == ["600519.SH 更正公告"]
+    assert engine._local_news(["600519.SS"], now) == hits
+    assert not hits[0]["stale"]
+    assert len(engine._local_news(["其它公司"], now)) == 12

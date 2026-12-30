@@ -16,6 +16,18 @@ SYMBOL = "600519.SS"
 OTHER = "AAPL"
 
 
+def test_array_wrapper_can_only_recover_a_complete_single_object():
+    raw = '[{"stock_code":"600519.SS","features":[]}'
+    assert llm_client.parse_array_response(raw) == [{"stock_code": SYMBOL, "features": []}]
+    with pytest.raises(ValueError):
+        llm_client.parse_json_response(raw)
+    assert llm_client.parse_array_response('```json\n[{"x":1}]\n```') == [{"x": 1}]
+    for invalid in ('[{"code":', '[{"nested":{}', '[{"a":1},{"a":2}', '[{"x":NaN}', raw + " text",
+                    '```json\n[]\n``` trailing text', '```json\n[]'):
+        with pytest.raises(ValueError):
+            llm_client.parse_array_response(invalid)
+
+
 def news(**updates):
     return {"id": "fixture-news", "title": "公司公布最新经营数据", "content": "公司公布收入增长，正式财报仍待发布。",
             "summary": "公司公布收入增长。", "published_ts": NOW - 3600, "source": "合成财经新闻",

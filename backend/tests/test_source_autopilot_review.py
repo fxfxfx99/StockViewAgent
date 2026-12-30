@@ -254,6 +254,8 @@ def test_local_tracking_precedes_collection_and_optional_maintenance(monkeypatch
     from app.services import local_autopilot as auto
     from app.services.market_time import SHANGHAI_TZ
     monkeypatch.setattr(settings, "enable_research_worker", True)
+    from app.storage import watchlist_store
+    watchlist_store.save_symbols(91, ["600036.SS"])
     result = auto.reconcile(91, now=datetime(2026, 10, 19, 17, tzinfo=SHANGHAI_TZ))
     assert result["queued_jobs"][0]["kind"] == "watch_review"
     first = ResearchStore().claim_job("test", user_id=91)

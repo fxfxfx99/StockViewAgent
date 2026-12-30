@@ -294,8 +294,11 @@ def test_lost_dependencies_run_setup_before_restart(runtime):
 
 
 def test_unresponsive_ready_endpoint_is_restarted_with_same_budget(runtime):
-    process, root = runtime({"backend": {"unhealthy": True}, "ready_timeout": .2, "restart_limit": 1})
-    assert process.wait(timeout=6) == 1
+    # Give the fixture its normal startup window. Under load, 200 ms could
+    # kill Python before it had even opened the deliberately unhealthy server.
+    process, root = runtime({"backend": {"unhealthy": True}, "restart_limit": 1})
+    assert process.wait(timeout=12) == 1
+    assert (root / "backend.health").stat().st_size > 0
     assert (root / "backend.count").read_text() == "2"
     assert "就绪检查持续失败" in read_json(root / "backend/data/runtime/pids/local-runtime.json")["error"]
 

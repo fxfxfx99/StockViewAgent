@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from app.config import settings
 from app.security.user_context import current_user_id
-from app.services import event_calendar_context, public_data_context, kline_pipeline, market_extra_http, strategy_workspace_service
+from app.services import stock_picker_evidence, event_calendar_context, public_data_context, kline_pipeline, market_extra_http, strategy_workspace_service
 from app.storage import company_fundamentals_store, kline_bundle_cache, market_history_cache
 
 STRATEGIES: list[dict[str, str]] = [
@@ -221,9 +221,9 @@ async def collect_signal_bundle(symbol: str, as_of: str | None = None) -> dict[s
         candles = [c for c in candles if 0 < int(c.get("t") or 0) < cutoff_ts]
         if not candles:
             raise ValueError(f"在 {as_of_day} 及之前没有可用 K 线数据（已尝试 range={range_param}）")
-        kline = dict(kline)
-        kline["candles"] = candles
-        kline["data_as_of"] = datetime.fromtimestamp(candles[-1]["t"], _MARKET_TZ).date().isoformat()
+    # A fresh provider response may omit data_as_of or lag the save date.
+    # Deduplicate opinions by the actual last daily bar used for scoring.
+    last_day = kline_bundle_cache.last_bar_date_str(candles) if candles and candles[-1].get("t") else None
     metrics = dict(kline.get("metrics") or {})
     # 本地财务库只有报告期，没有可核验的公告日；历史观点不能把最新快照当作当时已知信息。
     fundamentals = {} if as_of_day else company_fundamentals_store.latest_for_symbol(sym)
@@ -262,6 +262,8 @@ async def collect_signal_bundle(symbol: str, as_of: str | None = None) -> dict[s
     mda = _compact_record(fundamentals.get("mda"), text_limit=1000) or {}
     industry = (basic.get("industry_name_c") or basic.get("industry_name")
                 or basic.get("industry_name_d") or (fundamentals.get("financial") or {}).get("industry_name_1"))
+    evidence = stock_picker_evidence.for_strategy(sym, as_of_day)
+    observed = evidence.get("values", {})
     calendar = event_calendar_context.retrieve(
         "strategies", f"{sym} {industry or ''} 利率 通胀 货币政策 金融风险 事件窗口",
         as_of=as_of_day, symbols=[sym], industry=industry,
@@ -270,7 +272,7 @@ async def collect_signal_bundle(symbol: str, as_of: str | None = None) -> dict[s
         "symbol": sym,
         "stock_name": metrics.get("name") or basic.get("short_name") or sym,
         "kline_source": kline.get("kline_source"),
-        "data_as_of": kline.get("data_as_of") or as_of_day,
+        "data_as_of": last_day or kline.get("data_as_of") or as_of_day,
         "as_of": as_of_day,
         "range": range_param,
         "metrics": metrics,
@@ -299,6 +301,7 @@ async def collect_signal_bundle(symbol: str, as_of: str | None = None) -> dict[s
         "flow": _latest_flow_summary(flow_items),
         "market_institution": _latest_market_institution_summary(as_of_day),
         "economic_calendar": calendar,
+        "stock_evidence": evidence,
         "public_data": public_data_context.retrieve(f"{industry or ''} 经济 通胀 汇率 货币政策", as_of=as_of_day, symbols=[sym]),
         "data_limitations": ([
             "历史节点仅使用该日及之前的 K 线和有日期的资金数据；最新估值、财务与经营讨论快照因缺少公告日期不参与评分。",
@@ -309,8 +312,8 @@ async def collect_signal_bundle(symbol: str, as_of: str | None = None) -> dict[s
             "financial": financial,
             "mda": mda,
             "raw_financial": financial_raw,
-            "pe_ttm": metrics.get("pe_ttm"),
-            "total_market_cap_yuan": metrics.get("total_market_cap_yuan"),
+            "pe_ttm": observed.get("pe_ttm", metrics.get("pe_ttm")),
+            "total_market_cap_yuan": observed.get("market_cap", metrics.get("total_market_cap_yuan")),
             "industry": industry,
             "mda_preview": (mda.get("mana_disc_anal") or "")[:500],
         },
@@ -340,31 +343,40 @@ def _base_view(strategy: dict[str, str], score: float, confidence: float, viewpo
     }
 
 
-def _compact_value(value: Any) -> str:
-    if value is None or value == "":
-        return "—"
-    if isinstance(value, float):
-        return f"{value:.2f}"
-    if isinstance(value, int):
-        return str(value)
-    return str(value)
+def _compact_value(value: Any, *, digits: int = 2, suffix: str = "") -> str:
+    """Display observed numbers only. Scoring defaults do not represent market data."""
+    number = _num(value) if not isinstance(value, bool) else None
+    return "—" if number is None else f"{number:.{digits}f}{suffix}"
+
+
+def _flow_observation(flow: dict[str, Any], field: str) -> float | None:
+    # The scoring window may include fewer than five observations. Do not label
+    # a partial total as a full five-day observation.
+    rows = _num(flow.get("rows"))
+    if rows is not None and rows < 5:
+        return None
+    if field in flow and _num(flow[field]) is None:
+        return None
+    return _num(flow.get(f"{field}_5d"))
 
 
 def _signal_detail_lines(strategy_id: str, signals: dict[str, Any]) -> list[str]:
     technical = signals.get("technical") if isinstance(signals.get("technical"), dict) else signals
     flow = signals.get("flow") if isinstance(signals.get("flow"), dict) else {}
     fundamentals = signals.get("fundamentals") if isinstance(signals.get("fundamentals"), dict) else signals
-    lines = [
-        f"最新价 {_compact_value(technical.get('latest_close'))}，5日/20日/60日涨跌幅分别为 {_compact_value(technical.get('change_5d_pct'))}% / {_compact_value(technical.get('change_20d_pct'))}% / {_compact_value(technical.get('change_60d_pct'))}%。",
-        f"均线状态：20日均线{'上方' if technical.get('price_above_ma20') else '下方或未知'}，60日均线{'上方' if technical.get('price_above_ma60') else '下方或未知'}，20日均线{'高于' if technical.get('ma20_above_ma60') else '未高于或未知'}60日均线。",
-    ]
-    if strategy_id in {"short_term_trading", "flow_confluence", "event_driven", "thematic_growth", "hot_money_dragon_tiger", "quant_liquidity"}:
+    lines = []
+    if technical.get("latest_close") is not None:
+        changes = " / ".join(_compact_value(technical.get(f"change_{days}d_pct"), suffix="%") for days in (5, 20, 60))
+        lines.append(f"最新价 {_compact_value(technical.get('latest_close'))}，5日/20日/60日涨跌幅 {changes}。")
+        lines.append(f"20日均线 {_compact_value(technical.get('ma20'))}，60日均线 {_compact_value(technical.get('ma60'))}。")
+    if flow and strategy_id in {"short_term_trading", "flow_confluence", "event_driven", "thematic_growth", "hot_money_dragon_tiger", "quant_liquidity"}:
         lines.append(
-            f"资金与量能：5/20日量能比 {_compact_value(technical.get('volume_ratio_5d_20d'))}，主力5日净流入 {_compact_value(flow.get('main_net_inflow_5d'))}，资金流样本 {flow.get('rows') or 0} 条。"
+            f"5/20日量能比 {_compact_value(technical.get('volume_ratio_5d_20d'))}，主力5日净流入 {_compact_value(_flow_observation(flow, 'main_net_inflow'))}，资金流样本 {_compact_value(flow.get('rows'), digits=0)} 条。"
         )
-        lines.append(
-            f"订单结构代理：超大单/大单/小单5日净流入分别为 {_compact_value(flow.get('super_large_net_inflow_5d'))} / {_compact_value(flow.get('large_net_inflow_5d'))} / {_compact_value(flow.get('small_net_inflow_5d'))}。"
-        )
+        orders = " / ".join(_compact_value(_flow_observation(flow, field)) for field in (
+            "super_large_net_inflow", "large_net_inflow", "small_net_inflow",
+        ))
+        lines.append(f"超大单/大单/小单5日净流入 {orders}。")
     if strategy_id in {"value_investing", "quality_growth", "dividend_yield", "thematic_growth", "sector_rotation", "mutual_fund_crowding", "national_team_policy", "northbound_institution"}:
         lines.append(
             f"基本面线索：行业 {fundamentals.get('industry') or '未知'}，PE(TTM) {_compact_value(fundamentals.get('pe_ttm'))}，本地经营讨论摘要{'可用' if fundamentals.get('mda_preview') else '缺失'}。"
@@ -372,11 +384,11 @@ def _signal_detail_lines(strategy_id: str, signals: dict[str, Any]) -> list[str]
     if strategy_id in {"national_team_policy", "northbound_institution", "mutual_fund_crowding"}:
         market_inst = signals.get("market_institution") if isinstance(signals.get("market_institution"), dict) else {}
         lines.append(
-            f"市场机构代理：北向最近净流入 {_compact_value(market_inst.get('north_net_tgt'))}，两融余额变化 {_compact_value(market_inst.get('margin_balance_change'))}，样本 {market_inst.get('north_rows') or 0}/{market_inst.get('margin_rows') or 0} 条。"
+            f"市场机构代理：北向最近净流入 {_compact_value(market_inst.get('north_net_tgt'))}，两融余额变化 {_compact_value(market_inst.get('margin_balance_change'))}，样本 {_compact_value(market_inst.get('north_rows'), digits=0)}/{_compact_value(market_inst.get('margin_rows'), digits=0)} 条。"
         )
     if strategy_id in {"swing_trading", "mean_reversion"}:
         lines.append(
-            f"区间位置：60日位置 {_compact_value(technical.get('position_60d_pct'))}%，60日高低点 {_compact_value(technical.get('high60'))} / {_compact_value(technical.get('low60'))}。"
+            f"区间位置：60日位置 {_compact_value(technical.get('position_60d_pct'), suffix='%')}，60日高低点 {_compact_value(technical.get('high60'))} / {_compact_value(technical.get('low60'))}。"
         )
     return lines
 
@@ -410,7 +422,7 @@ def _build_detailed_analysis(view: dict[str, Any], knowledge: list[dict[str, Any
     watch_items = list(dict.fromkeys((view.get("reasons") or []) + _signal_detail_lines(strategy_id, signals)))[:8]
     return {
         "headline": view.get("viewpoint"),
-        "score_interpretation": f"评分 {view.get('score')}，置信度 {view.get('confidence')}；方向为 {view.get('direction')}，适用周期 {view.get('timeframe')}。",
+        "score_interpretation": "评分按策略规则计算，缺失指标使用规则默认值。",
         "signal_checks": watch_items,
         "knowledge_points": knowledge_points[:8],
         "risk_controls": risk_controls,
@@ -516,6 +528,82 @@ def _apply_calendar_context(view: dict[str, Any], calendar: dict[str, Any]) -> d
     return out
 
 
+def _observed_view(view: dict, evidence: dict) -> dict:
+    """Use disclosure-specific observations in place of heuristics when available."""
+    values = evidence.get("values") or {}
+    sources = evidence.get("sources") or {}
+    sid = view["strategy_id"]
+    keys = {
+        "quality_growth": ("fina_indicator", "income", "cashflow"),
+        "dividend_yield": ("daily_basic", "income", "dividend"),
+        "mutual_fund_crowding": ("fund_portfolio",),
+        "hot_money_dragon_tiger": ("top_list", "top_inst"),
+        "sector_rotation": ("sw_daily",),
+    }.get(sid, ())
+    refs = {k: sources[k] for k in keys if k in sources}
+    if not refs:
+        return view
+
+    def fmt(field, suffix="", digits=2):
+        return _compact_value(values.get(field), digits=digits, suffix=suffix)
+
+    def sign(field):
+        n = values.get(field)
+        return 0 if n is None else (n > 0) - (n < 0)
+
+    if sid == "quality_growth" and ("fina_indicator" in refs or "cashflow" in refs):
+        period = refs.get("fina_indicator", {}).get("date")
+        cash_date = refs.get("cashflow", {}).get("date")
+        score = 50 + 4 * sign("roe") + 5 * sign("revenue_yoy") + 5 * sign("profit_yoy")
+        if cash_date == period or not period:
+            score += 5 * sign("cashflow")
+        headline = f"披露期 {period or cash_date}，营收同比 {fmt('revenue_yoy', '%')}，归母净利润同比 {fmt('profit_yoy', '%')}。"
+        reasons = [f"报告期累计 ROE {fmt('roe', '%')}，未年化。", f"经营现金流净额 {fmt('cashflow', ' 元')}，报告期 {cash_date or '—'}。"]
+        risks = ["增长率受基数影响，现金流与成长指标报告期不一致时不合并计分。"]
+    elif sid == "dividend_yield" and ("dv_ttm" in values or "dividend" in refs):
+        payout = values.get("payout")
+        score = 50 + (8 if values.get("dv_ttm", 0) > 3 else 0)
+        if payout is not None:
+            score += 4 if 0 < payout <= 100 else -8
+        headline = f"滚动股息率 {fmt('dv_ttm', '%')}，最近年报对应已实施派息率 {fmt('payout', '%')}。"
+        payments = refs.get("dividend", {}).get("rows", [])[:3]
+        reasons = ["派息率按已实施税前现金总额除以同年归母净利润计算。", "税前分红（元/股） " + (
+            "、".join(f"{r['ex_date']} {r['cash_div_tax']:g}" for r in payments) or "—")]
+        risks = ["未实施预案不计入，股息率随价格变动，需复核现金流与后续分配。"]
+    elif sid == "mutual_fund_crowding":
+        fund = refs["fund_portfolio"]
+        score = 50 + 10 * sign("fund_change")
+        headline = f"{fund['date']} 有 {fmt('fund_count', ' 只', 0)}公募基金披露持股，合计 {fmt('fund_shares', ' 股', 0)}。"
+        reasons = [f"两期均披露的 {fund['common_funds']} 只基金，持股环比变化 {fmt('fund_change', ' 股', 0)}。",
+                   "仅比较相邻季度的相同基金，未披露不按零持仓计算。"]
+        risks = ["披露样本可能不完整且存在时滞，送转与份额变化也会改变持股数。"]
+    elif sid == "hot_money_dragon_tiger":
+        listing = refs.get("top_list", {})
+        seats = refs.get("top_inst", {})
+        score = 50 + 10 * sign("lhb_net")
+        headline = f"{listing.get('date') or seats.get('date')} 龙虎榜净买额 {fmt('lhb_net', ' 元')}，可见席位记录 {len(seats.get('rows', []))} 条。"
+        reasons = ["上榜原因 " + ("、".join(r["reason"] for r in listing.get("rows", [])) or "—"),
+                   "同日多种上榜原因可能覆盖重复区间，不合计净买额。"]
+        reasons.extend(f"{r['exalter']} 买入 {_compact_value(r['buy'])} 元，卖出 {_compact_value(r['sell'])} 元。"
+                       for r in seats.get("rows", [])[:2])
+        risks = ["营业部和机构席位不能确认具体投资人，单日交易不代表连续持仓。"]
+    elif sid == "sector_rotation":
+        sector = refs["sw_daily"]
+        score = 50 + 10 * sign("industry_relative")
+        headline = f"申万一级 {sector['industry']['l1_name']} 近 20 个交易日相对沪深 300 为 {fmt('industry_relative', ' 个百分点')}。"
+        reasons = [f"对齐交易日 {sector['start']} 至 {sector['date']}。",
+                   f"东方财富同名行业当日资金排名 {fmt('industry_rank', '', 0)}，近 5 日净流入 {fmt('industry_positive_days', ' 天', 0)}。"]
+        risks = ["行业指数与个股可能背离，东财同名板块与申万成分有差异，资金排名仅作对照。"]
+    else:
+        return view
+    checked = _base_view(_STRATEGY_BY_ID[sid], score, view["confidence"], headline, reasons, risks,
+                         "对照披露日期和数据覆盖，复核原始资料。", view["do_not_do"], view["metadata"]["signal_inputs"])
+    checked["metadata"]["evidence_versions"] = {
+        key: {field: row[field] for field in ("date", "observed_at", "revision_id")} for key, row in refs.items()
+    }
+    return checked
+
+
 def _score_views(bundle: dict[str, Any]) -> list[dict[str, Any]]:
     t = bundle["technical"]
     f = bundle["fundamentals"]
@@ -539,47 +627,57 @@ def _score_views(bundle: dict[str, Any]) -> list[dict[str, Any]]:
     industry = f.get("industry") or "所属行业"
     name = bundle.get("stock_name") or bundle.get("symbol")
 
+    changes = {days: _compact_value(t.get(f"change_{days}d_pct"), suffix="%") for days in (5, 20, 60)}
+    position = _compact_value(t.get("position_60d_pct"), suffix="%")
+    volume_ratio = _compact_value(t.get("volume_ratio_5d_20d"))
+    main_flow = _flow_observation(flow, "main_net_inflow")
+    small_flow = _flow_observation(flow, "small_net_inflow")
+    large_flow = _flow_observation(flow, "large_net_inflow")
+    super_flow = _flow_observation(flow, "super_large_net_inflow")
+    combined_flow = large_flow + super_flow if large_flow is not None and super_flow is not None else None
+    trend_count = f"{trend_good}/3" if all(_num(t.get(key)) is not None for key in ("latest_close", "ma20", "ma60")) else "—"
+
     views: list[dict[str, Any]] = []
     strategy = _STRATEGY_BY_ID["trend_following_mid"]
     score = 35 + trend_good * 13 + (8 if ch20 > 0 else -8) + (5 if volr >= 1 else 0)
     views.append(_base_view(strategy, score, 0.72, f"{name}中期趋势以均线位置和20日表现为核心，当前更偏{('顺势跟随' if score >= 60 else '等待确认' if score > 40 else '防守')}。", [
-        f"20日涨跌幅 {ch20:.2f}%，60日涨跌幅 {ch60:.2f}%。",
-        f"价格{'站上' if t.get('price_above_ma20') else '未站上'}20日均线，{'站上' if t.get('price_above_ma60') else '未站上'}60日均线。",
-        f"5/20日量能比约 {volr:.2f}。",
+        f"20日涨跌幅 {changes[20]}，60日涨跌幅 {changes[60]}。",
+        f"20日均线 {_compact_value(t.get('ma20'))}，60日均线 {_compact_value(t.get('ma60'))}。",
+        f"5/20日量能比 {volume_ratio}。",
     ], ["趋势信号来自日线，若主源回退需关注数据口径。", "放量下跌会破坏右侧结构。"], "等待回踩不破关键均线或放量突破后再提高仓位。", ["不要在跌破20日均线后追高。", "不要忽视成交量萎缩的假突破。"], t))
 
     strategy = _STRATEGY_BY_ID["short_term_trading"]
     score = 50 + ch5 * 2 + (8 if volr > 1.2 else -4) + (8 if flow_pos else -8)
     views.append(_base_view(strategy, score, 0.62, f"{name}短线弹性取决于5日动量和资金认可度，当前信号{'偏活跃' if score >= 60 else '一般' if score > 40 else '偏弱'}。", [
-        f"5日涨跌幅 {ch5:.2f}%。",
-        f"量能比 {volr:.2f}，主力5日净流入 {main5:.0f}。",
+        f"5日涨跌幅 {changes[5]}。",
+        f"量能比 {volume_ratio}，主力5日净流入 {_compact_value(main_flow, digits=0)}。",
     ], ["短线波动大，隔日资金撤退会快速改变结论。"], "只在量价同步时轻仓试错，跌破前低及时退出。", ["不要无止损追涨。", "不要把短线信号当长期逻辑。"], {"technical": t, "flow": flow}))
 
     strategy = _STRATEGY_BY_ID["swing_trading"]
     score = 45 + (20 if 30 <= (pos or 50) <= 80 else -10) + (10 if ch20 > 0 else -8) + (6 if trend_good >= 2 else 0)
-    views.append(_base_view(strategy, score, 0.66, f"{name}波段位置在60日区间约 {pos if pos is not None else '未知'}%，更适合按区间做计划。", [
-        f"60日区间低点 {t.get('low60') or '—'}，高点 {t.get('high60') or '—'}。",
-        f"20日表现 {ch20:.2f}%，趋势确认项 {trend_good}/3。",
+    views.append(_base_view(strategy, score, 0.66, f"{name}在60日区间的位置为 {position}。" if pos is not None else f"{name}缺少有效的60日区间位置。", [
+        f"60日区间低点 {_compact_value(t.get('low60'))}，高点 {_compact_value(t.get('high60'))}。",
+        f"20日表现 {changes[20]}，趋势确认项 {trend_count}。",
     ], ["接近区间高位时盈亏比下降。"], "靠近支撑分批观察，接近压力位降低预期。", ["不要在区间顶部重仓追入。", "不要无视支撑跌破。"], t))
 
     strategy = _STRATEGY_BY_ID["mean_reversion"]
     score = 50 + (18 if (pos is not None and pos < 25) else -10 if (pos is not None and pos > 85) else 3) + (-ch5 if ch5 < 0 else -min(ch5, 8))
     views.append(_base_view(strategy, score, 0.58, f"{name}均值回归视角关注短期偏离，当前位置{'有修复观察价值' if score >= 60 else '不够极端' if score > 40 else '不宜逆势接'}。", [
-        f"60日位置 {pos if pos is not None else '未知'}%，5日涨跌幅 {ch5:.2f}%。",
-        f"最新价 {t.get('latest_close') or '—'}，20日均线 {t.get('ma20') or '—'}。",
+        f"60日位置 {position}，5日涨跌幅 {changes[5]}。",
+        f"最新价 {_compact_value(t.get('latest_close'))}，20日均线 {_compact_value(t.get('ma20'))}。",
     ], ["强趋势下均值回归容易连续失效。"], "仅在缩量企稳后观察反弹，不预设底部。", ["不要在放量破位时逆势摊平。", "不要把反弹当反转。"], t))
 
     strategy = _STRATEGY_BY_ID["value_investing"]
     score = 55 + (12 if pe and pe < 25 else -8 if pe and pe > 60 else 0) + (8 if f.get("mda_preview") else -6)
     views.append(_base_view(strategy, score, 0.6, f"{name}价值视角主要看估值与业务稳定性，当前估值参考 PE(TTM)={pe if pe is not None else '未知'}。", [
-        f"行业：{industry}，总市值 {f.get('total_market_cap_yuan') or '—'}。",
+        f"行业：{industry}，总市值 {_compact_value(market_cap, digits=0)}。",
         f"本地基础库{'已有' if f.get('basic_info') else '缺少'}公司基本信息，{'已有' if f.get('mda_preview') else '缺少'}MD&A文本。",
-    ], ["单一 PE 不能代表完整估值。", "2025数据可能包含未审/不同口径报告。"], "继续结合财报原文、现金流与行业景气确认安全边际。", ["不要只因低 PE 买入。", "不要忽略业绩质量和负债结构。"], f))
+    ], ["单一 PE 不能代表完整估值。", "请核对报告的审计状态和统计口径。"], "继续结合财报原文、现金流与行业景气确认安全边际。", ["不要只因低 PE 买入。", "不要忽略业绩质量和负债结构。"], f))
 
     strategy = _STRATEGY_BY_ID["quality_growth"]
     score = 50 + (10 if ch60 > 0 else -5) + (8 if f.get("mda_preview") else -5) + (5 if pe and pe < 80 else -5 if pe and pe > 120 else 0)
     views.append(_base_view(strategy, score, 0.55, f"{name}质量成长视角需要财务增长字段进一步确认，当前以趋势和经营描述做初筛。", [
-        f"60日涨跌幅 {ch60:.2f}%，PE(TTM) {pe if pe is not None else '未知'}。",
+        f"60日涨跌幅 {changes[60]}，PE(TTM) {pe if pe is not None else '未知'}。",
         f"MD&A摘要：{(f.get('mda_preview') or '暂无')[:70]}",
     ], ["缺少收入/利润增速的标准化字段映射，质量成长结论偏初筛。"], "优先补充 ROE、营收增速、利润增速后再提高置信度。", ["不要仅凭题材判断成长质量。", "不要忽视高估值回撤风险。"], f))
 
@@ -594,21 +692,21 @@ def _score_views(bundle: dict[str, Any]) -> list[dict[str, Any]]:
     has_mda = bool(f.get("mda_preview"))
     score = 48 + (8 if abs(ch5) > 8 else 0) + (6 if has_mda else -4)
     views.append(_base_view(strategy, score, 0.5, f"{name}事件驱动视角当前依赖新闻/公告催化补充，价格异动仅提供线索。", [
-        f"5日涨跌幅 {ch5:.2f}%，MD&A记录{'可用' if has_mda else '不可用'}。",
-        "后续可接入本地新闻库与公告解析形成催化剂清单。",
+        f"5日涨跌幅 {changes[5]}，MD&A记录{'可用' if has_mda else '不可用'}。",
+        "请核对新闻和公告中的事件日期。",
     ], ["缺少明确事件日期和公告类型时，事件交易胜率低。"], "等待公告、业绩预告或产业催化明确后再制定事件窗口。", ["不要把单纯波动误判为事件催化。", "不要在事件落地后追逐兑现行情。"], {"technical": t, "fundamentals": f}))
 
     strategy = _STRATEGY_BY_ID["flow_confluence"]
     score = 50 + (18 if flow_pos else -14) + (8 if volr > 1.1 else -4) + (6 if ch20 > 0 else -6)
-    views.append(_base_view(strategy, score, 0.7 if flow.get("rows") else 0.42, f"{name}资金共振显示主力5日净流入 {main5:.0f}，与量价{'形成一定配合' if score >= 60 else '尚未共振'}。", [
-        f"资金流缓存 {flow.get('rows') or 0} 条，最近日期 {flow.get('latest_date') or '未知'}。",
-        f"主力5日净流入 {main5:.0f}，量能比 {volr:.2f}。",
+    views.append(_base_view(strategy, score, 0.7 if flow.get("rows") else 0.42, f"{name}主力5日净流入 {_compact_value(main_flow, digits=0)}，与量价{'形成一定配合' if score >= 60 else '尚未共振'}。" if main_flow is not None else f"{name}主力资金数据不足，请补充近5日资金流。", [
+        f"资金流缓存 {_compact_value(flow.get('rows'), digits=0)} 条，最近日期 {flow.get('latest_date') or '未知'}。",
+        f"主力5日净流入 {_compact_value(main_flow, digits=0)}，量能比 {volume_ratio}。",
     ], ["资金流数据存在口径与时滞。", "单一路资金不能替代价格结构。"], "资金继续流入且价格不滞涨时才提高策略权重。", ["不要只看单日净流入。", "不要忽视放量滞涨背离。"], {"flow": flow, "technical": t}))
 
     strategy = _STRATEGY_BY_ID["sector_rotation"]
     score = 50 + (10 if ch60 > 0 else -8) + (8 if flow_pos else -4) + (5 if industry else -5)
     views.append(_base_view(strategy, score, 0.52, f"{name}行业轮动视角归属 {industry}，需要结合行业指数相对强弱进一步确认。", [
-        f"个股60日表现 {ch60:.2f}%，资金5日净流入 {main5:.0f}。",
+        f"个股60日表现 {changes[60]}，资金5日净流入 {_compact_value(main_flow, digits=0)}。",
         f"本地基础库行业字段：{industry}。",
     ], ["尚未接入完整行业指数相对排名。"], "结合申万行业 K 线与资金流排名后再判断轮动强弱。", ["不要只凭个股走势推断行业轮动。", "不要忽略行业拥挤度。"], {"industry": industry, "technical": t, "flow": flow}))
 
@@ -619,7 +717,7 @@ def _score_views(bundle: dict[str, Any]) -> list[dict[str, Any]]:
     score = 46 + min(len(theme_hits), 4) * 5 + (8 if ch60 > 0 else -5) + (6 if flow_pos else -4) + (5 if f.get("mda_preview") else -4)
     views.append(_base_view(strategy, score, 0.56, f"{name}主题成长视角关注产业叙事、政策/技术催化与趋势验证，当前主题线索{'较多' if theme_hits else '仍需补充'}。", [
         f"命中主题关键词：{('、'.join(theme_hits[:5]) if theme_hits else '暂无明确主题关键词')}。",
-        f"60日表现 {ch60:.2f}%，主力5日净流入 {main5:.0f}。",
+        f"60日表现 {changes[60]}，主力5日净流入 {_compact_value(main_flow, digits=0)}。",
         f"行业/业务线索：{str(industry)[:24]}。",
     ], ["主题交易容易受情绪与拥挤度影响。", "叙事兑现前后波动会显著放大。"], "优先观察主题是否有持续订单、业绩或政策验证，再结合趋势与资金确认。", ["不要把热点词等同业绩兑现。", "不要在主题高潮期忽略估值和回撤。"], {"industry": industry, "mda_preview": f.get("mda_preview"), "technical": t, "flow": flow}))
 
@@ -630,8 +728,8 @@ def _score_views(bundle: dict[str, Any]) -> list[dict[str, Any]]:
     score = 42 + (14 if large_cap else 6 if mid_large_cap else -8) + (12 if stable_trend else -5) + (8 if super5 + large5 > 0 else -5) + (6 if pe and 10 <= pe <= 60 else -4 if pe and pe > 100 else 0)
     views.append(_base_view(strategy, score, 0.5, f"{name}公募基金抱团视角关注大市值、行业景气、趋势稳定和机构订单共振，当前抱团线索{'较强' if score >= 60 else '仍需持仓数据验证'}。", [
         f"总市值 {market_cap if market_cap is not None else '未知'}，行业 {industry}。",
-        f"20日/60日涨跌幅 {ch20:.2f}% / {ch60:.2f}%，趋势确认项 {trend_good}/3。",
-        f"超大单+大单5日净流入 {(super5 + large5):.0f}，PE(TTM) {pe if pe is not None else '未知'}。",
+        f"20日/60日涨跌幅 {changes[20]} / {changes[60]}，趋势确认项 {trend_count}。",
+        f"超大单+大单5日净流入 {_compact_value(combined_flow, digits=0)}，PE(TTM) {pe if pe is not None else '未知'}。",
     ], ["当前未直连基金季报重仓明细，抱团仅为代理判断。", "抱团股在业绩或流动性拐点时可能出现一致性撤退。"], "优先等待基金持仓/机构调研/北向配置数据进一步确认，再把它作为中期策略权重。", ["不要把上涨后的大市值股自动等同公募抱团。", "不要忽视拥挤交易导致的踩踏风险。"], {"technical": t, "flow": flow, "fundamentals": f, "market_institution": market_inst}))
 
     policy_industry = any(x in str(industry) for x in ("银行", "证券", "保险", "非银", "能源", "电力", "通信", "半导体", "军工", "央企", "国企"))
@@ -647,8 +745,8 @@ def _score_views(bundle: dict[str, Any]) -> list[dict[str, Any]]:
     strategy = _STRATEGY_BY_ID["hot_money_dragon_tiger"]
     score = 38 + (18 if hot_money_setup else -4) + (10 if flow_pos else -8) + (8 if small5 < 0 and super5 + large5 > 0 else 0) + (6 if ch20 > 0 else -4)
     views.append(_base_view(strategy, score, 0.48 if flow.get("rows") else 0.34, f"{name}游资龙头视角关注短线强度、题材弹性、量能放大和龙虎榜席位，当前{'有情绪交易线索' if score >= 60 else '暂未形成典型游资结构'}。", [
-        f"5日涨跌幅 {ch5:.2f}%，60日位置 {pos if pos is not None else '未知'}%，量能比 {volr:.2f}。",
-        f"主力5日净流入 {main5:.0f}，小单5日净流入 {small5:.0f}。",
+        f"5日涨跌幅 {changes[5]}，60日位置 {position}，量能比 {volume_ratio}。",
+        f"主力5日净流入 {_compact_value(main_flow, digits=0)}，小单5日净流入 {_compact_value(small_flow, digits=0)}。",
         "龙虎榜/知名营业部数据尚未接入个股级实时验证。",
     ], ["游资策略对情绪周期和隔日承接高度敏感。", "高位放量不一定是接力，也可能是兑现。"], "只有在题材、盘口承接和资金继续强化时短线观察，隔日不及预期应快速降权。", ["不要在连续加速后无计划追板。", "不要把单日大单流入当成游资锁仓。"], {"technical": t, "flow": flow, "fundamentals": f}))
 
@@ -656,23 +754,23 @@ def _score_views(bundle: dict[str, Any]) -> list[dict[str, Any]]:
     strategy = _STRATEGY_BY_ID["quant_liquidity"]
     score = 45 + (14 if volr > 1.5 else 6 if volr > 1.15 else -4) + (8 if abs(ch5) <= 12 else -5) + (7 if flow_divergence else 0) + (5 if 25 <= (pos or 50) <= 85 else -3)
     views.append(_base_view(strategy, score, 0.44, f"{name}量化流动性视角关注成交活跃、波动可控和订单结构分歧，当前{'适合做流动性观察' if score >= 58 else '量化线索一般'}。", [
-        f"量能比 {volr:.2f}，5日涨跌幅 {ch5:.2f}%，60日位置 {pos if pos is not None else '未知'}%。",
-        f"大单系5日净流入 {(super5 + large5):.0f}，小单5日净流入 {small5:.0f}。",
+        f"量能比 {volume_ratio}，5日涨跌幅 {changes[5]}，60日位置 {position}。",
+        f"大单系5日净流入 {_compact_value(combined_flow, digits=0)}，小单5日净流入 {_compact_value(small_flow, digits=0)}。",
         "当前未接入逐笔/订单簿，量化策略只能用日线流动性代理。",
     ], ["高频/量化真实信号需要逐笔、盘口和成交分布，日线代理误差较大。"], "作为交易拥挤度和短周期波动提示，不单独作为方向判断。", ["不要把高换手自动理解为量化买入。", "不要用日线代理替代真实微观结构数据。"], {"technical": t, "flow": flow}))
 
     strategy = _STRATEGY_BY_ID["northbound_institution"]
     score = 45 + (10 if large_cap else -4) + (10 if ch20 > 0 else -6) + (8 if north_net and north_net > 0 else -6 if north_net and north_net < 0 else 0) + (5 if pe and pe < 60 else -3 if pe and pe > 100 else 0)
     views.append(_base_view(strategy, score, 0.46 if market_inst.get("north_rows") else 0.32, f"{name}北向机构配置视角关注大中市值、行业景气、估值可解释和外资市场风险偏好，当前{'有配置跟踪价值' if score >= 58 else '配置证据不足'}。", [
-        f"北向市场净流入 {north_net if north_net is not None else '未知'}，缓存样本 {market_inst.get('north_rows') or 0} 条。",
+        f"北向市场净流入 {north_net if north_net is not None else '未知'}，缓存样本 {_compact_value(market_inst.get('north_rows'), digits=0)} 条。",
         f"总市值 {market_cap if market_cap is not None else '未知'}，PE(TTM) {pe if pe is not None else '未知'}。",
-        f"20日表现 {ch20:.2f}%，行业 {industry}。",
+        f"20日表现 {changes[20]}，行业 {industry}。",
     ], ["当前是市场级北向代理，尚非个股沪深港通持股变动。", "外资配置会受汇率、全球风险偏好和指数权重影响。"], "接入个股北向持股后再提高置信度；当前只用于中期配置偏好的弱确认。", ["不要把北向市场净流入等同个股被外资买入。", "不要忽略汇率和海外风险偏好变化。"], {"technical": t, "flow": flow, "fundamentals": f, "market_institution": market_inst}))
 
     calendar = bundle.get("economic_calendar") or {}
     query = f"{bundle.get('symbol', '')} {bundle.get('stock_name', '')} {f.get('industry') or ''}"
     return [_apply_calendar_context(_apply_knowledge_context(
-        v, query=" ".join([query, v["strategy"], *strategy_workspace_service.get_profile(v["strategy_id"])["evidence_focus"]]),
+        _observed_view(v, bundle.get("stock_evidence") or {}), query=" ".join([query, v["strategy"], *strategy_workspace_service.get_profile(v["strategy_id"])["evidence_focus"]]),
         as_of=bundle.get("as_of"),
     ), calendar) for v in views]
 
@@ -690,6 +788,12 @@ async def generate_strategy_views(symbol: str, strategy: str | None = None, as_o
         view["detailed_analysis"]["data_limitations"].extend(bundle.get("data_limitations") or [])
         public = bundle.get("public_data") or {}
         detail = view["detailed_analysis"]
+        evidence = bundle.get("stock_evidence") or {}
+        for api, info in (view.get("metadata") or {}).get("evidence_versions", {}).items():
+            local_day = datetime.fromtimestamp(info["observed_at"], _MARKET_TZ).date()
+            detail.setdefault("sources", []).append({"title": f"{api} · {info['date']} · 获取于 {local_day}",
+                                                     "publisher": "Tushare", "revision_id": info["revision_id"]})
+        detail["data_limitations"].extend(evidence.get("issues") or [])
         detail["data_limitations"].extend(public.get("limitations") or [])
         for item in (public.get("items") or [])[:2]:
             detail.setdefault("sources", []).append({"source_id": item["source_id"], "title": item["title"],

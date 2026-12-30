@@ -62,8 +62,6 @@ async def news_feed(
         sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip()]
     else:
         sym_list = wl
-    if not sym_list:
-        sym_list = ["600519.SS"]
     from app.services.runtime_telemetry import record_collection
     counts = {}
     try:

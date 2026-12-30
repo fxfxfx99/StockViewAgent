@@ -1,4 +1,4 @@
-import { formatDataFiles, formatDataSize, RETENTION_LABELS } from "./localDataViewModel.js";
+import { formatDataFiles, formatDataSize, localDataCount, RETENTION_LABELS } from "./localDataViewModel.js";
 
 export { formatDataFiles, formatDataSize };
 export const dataCenterQueryKey = (userId, section, params) => ["data-center", userId ?? "guest", section, ...(params === undefined ? [] : [params])];
@@ -27,8 +27,8 @@ export function retentionInfo(value) {
 }
 
 export function fileRoleLabel(item) {
-  const domains = { market: "行情", market_history: "行情历史", news: "新闻", company: "公司资料", research: "量化研究", knowledge: "知识库", accounts: "账户设置", uploads: "上传资料", economic_events: "经济事件", macro: "宏观数据", public_data: "公开资料", other: "本地数据", central_bank: "央行政策", fx: "汇率", commodities: "大宗商品", rates: "利率", financial: "金融数据" };
-  return domains[item.data_domain] || "公开资料";
+  const domains = { market: "行情", market_history: "行情历史", news: "新闻", company: "公司资料", research: "量化研究", knowledge: "知识库", accounts: "账户设置", uploads: "上传资料", economic_events: "经济事件", macro: "宏观数据", public_data: "公开资料", central_bank: "央行政策", fx: "汇率", commodities: "大宗商品", rates: "利率", financial: "金融数据" };
+  return domains[item.data_domain] || null;
 }
 
 export function collectionStatus(item) {
@@ -78,7 +78,7 @@ export function collectionRuntime(config, worker, failed = false) {
   if (worker.enabled === false) return { label: "服务环境已关闭", tone: "default", description: "" };
   if (reason && COLLECTION_REASONS[reason] && !["disabled"].includes(reason)) return { label: "采集暂缓", tone: "warning", description: COLLECTION_REASONS[reason] };
   if (config?.enabled === false || worker.automatic_enabled === false) return { label: "公共自动采集已暂停", tone: "default", description: "手动任务按资源与每日额度执行。" };
-  if (!worker.running) return { label: "等待采集服务", tone: "warning", description: "未检测到运行中的采集服务。" };
+  if (!worker.running) return { label: "等待采集服务", tone: "warning", description: "" };
   return { label: worker.active_jobs?.length ? "正在后台采集" : "等待下一计划", tone: "processing", description: "" };
 }
 export function sourceScheduleLabel(source, config, worker) {
@@ -124,25 +124,28 @@ export function cachePolicyPayload(values) {
 }
 
 export function quarantineSummary(batch) {
-  const items = Array.isArray(batch?.items) ? batch.items : [];
+  if (!Array.isArray(batch?.items)) return { remaining: null, restored: null, conflicts: null, canRestore: false, remainingBytes: null };
+  const items = batch.items;
   const remaining = items.filter((item) => item.status === "quarantined" || item.status === "restore_error");
   const restored = items.filter((item) => item.status === "restored").length;
   const conflicts = items.filter((item) => item.status === "restore_error" || item.restore_error).length;
-  return { remaining: remaining.length, restored, conflicts, canRestore: remaining.length > 0, remainingBytes: remaining.reduce((total, item) => total + (Number(item.size_bytes) || 0), 0) };
+  const remainingBytes = remaining.every((item) => localDataCount(item.size_bytes) !== null)
+    ? remaining.reduce((total, item) => total + item.size_bytes, 0) : null;
+  return { remaining: remaining.length, restored, conflicts, canRestore: remaining.length > 0, remainingBytes };
 }
 
 export function cacheOperationNotice(action, result) {
   if (action === "purge") {
     const skipped = Array.isArray(result?.skipped) ? result.skipped.length : 0;
-    return { type: skipped ? "warning" : "success", text: `已永久删除 ${result?.purged_files ?? 0} 个回收文件，删除文件大小 ${formatDataSize(result?.freed_bytes)}${skipped ? `；${skipped} 项未删除` : ""}。` };
+    return { type: skipped ? "warning" : "success", text: `已永久删除 ${localDataCount(result?.purged_files) ?? "—"} 个回收文件，删除文件大小 ${formatDataSize(result?.freed_bytes)}${skipped ? `；${skipped} 项未删除` : ""}。` };
   }
   const { conflicts } = quarantineSummary(result);
-  return { type: conflicts ? "warning" : "success", text: `已恢复 ${result?.restored_files ?? 0} 个文件${conflicts ? `，${conflicts} 个冲突项保留在回收区` : ""}。` };
+  return { type: conflicts ? "warning" : "success", text: `已恢复 ${localDataCount(result?.restored_files) ?? "—"} 个文件${conflicts ? `，${conflicts} 个冲突项保留在回收区` : ""}。` };
 }
 
 export function collectionConfigPayload(values, sources) {
   const symbols = [...new Set((Array.isArray(values.symbols) ? values.symbols : String(values.symbols || "").split(/[\s,，;；]+/)).map((value) => String(value).trim().toUpperCase()).filter(Boolean))];
-  if (symbols.length > 300 || symbols.some((symbol) => !/^\d{6}\.(SS|SZ|BJ)$/.test(symbol))) throw new Error("请填写最多 300 个 A 股代码，格式如 600519.SS、000001.SZ。");
+  if (symbols.length > 300 || symbols.some((symbol) => !/^\d{6}\.(SS|SZ|BJ)$/.test(symbol))) throw new Error("最多 300 个 A 股代码，格式为 6 位数字加 .SS、.SZ 或 .BJ。");
   const dailyLimit = Number(values.daily_job_limit);
   const maxSymbols = Number(values.max_symbols_per_cycle);
   const minimumDisk = Number(values.min_free_disk_mb);
